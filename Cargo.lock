@@ -2628,9 +2628,9 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "workshop-rs"
-version = "1.34.0"
+version = "1.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e24e3c8e9ded51021bf19f0fccbaf5c7ce0f197fb98ba53f8df751cbfed3398b"
+checksum = "4211f03cf3be1f315a4744e6d1a28132f0a607d639c20627261b7b38491c32c2"
 dependencies = [
  "ahash",
  "aho-corasick",
