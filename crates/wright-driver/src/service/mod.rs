@@ -21,6 +21,7 @@ mod callgraph;
 mod capabilities;
 mod cost;
 mod edit_statements;
+mod project;
 mod references;
 mod refusal;
 pub(crate) mod settings;
@@ -266,7 +267,10 @@ impl<'a> ToolService<'a> {
                     .expect("inspect result serializes");
                 ToolResponse::Ok { result }
             }
-            ToolRequest::Project => self.ok(self.project()),
+            ToolRequest::Project => {
+                let result = self.project();
+                self.ok(result)
+            }
             ToolRequest::Rules {
                 rule,
                 file,
@@ -742,22 +746,6 @@ impl<'a> ToolService<'a> {
         let meta = envelope.result.findings_meta.clone();
         let result = serde_json::to_value(envelope).expect("lint result serializes");
         (self.ok(result), meta)
-    }
-
-    fn project(&self) -> serde_json::Value {
-        let loaded = &self.snapshot().loaded;
-        let findings = wright_analyzer::registry::LintRegistry::default().run(
-            &loaded.program,
-            &wright_analyzer::registry::LintConfig::default(),
-        );
-        json!({
-            "origin": { "kind": loaded.origin.kind, "locale": loaded.origin.locale },
-            "inputIdentity": loaded.input.identity, "files": loaded.source_files.len().max(1),
-            "sourceFiles": loaded.source_files.as_slice(), "globalVariables": loaded.program.global_variables.len(),
-            "playerVariables": loaded.program.player_variables.len(), "subroutines": loaded.program.subroutines.len(),
-            "rules": loaded.program.rules.len(), "symbols": self.semantic().symbol_count(), "findings": findings.len(),
-            "settings": loaded.program.settings.as_ref().map(settings::settings_json),
-        })
     }
 
     fn target_metadata(&self) -> serde_json::Value {

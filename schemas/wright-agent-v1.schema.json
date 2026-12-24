@@ -399,6 +399,16 @@
         }
       ]
     },
+    "Verdict": {
+      "type": "object",
+      "required": ["ok", "exit"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "exit": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true,
+      "description": "The `ok`/`exit` verdict pair an operation's workflow envelope reports for the same input and session."
+    },
     "ProjectResult": {
       "type": "object",
       "required": ["origin", "inputIdentity", "files", "globalVariables", "playerVariables", "subroutines", "rules", "symbols", "findings", "snapshot"],
@@ -413,7 +423,21 @@
         "subroutines": { "type": "integer", "minimum": 0 },
         "rules": { "type": "integer", "minimum": 0 },
         "symbols": { "type": "integer", "minimum": 0 },
-        "findings": { "type": "integer", "minimum": 0 },
+        "findings": { "type": "integer", "minimum": 0, "description": "Total findings the session's effective lint policy reports — the same set the `lint` operation reports; `findingCounts` splits the set by severity." },
+        "findingCounts": {
+          "type": "object",
+          "required": ["total", "error", "warning", "info"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "error": { "type": "integer", "minimum": 0 },
+            "warning": { "type": "integer", "minimum": 0 },
+            "info": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true,
+          "description": "Per-severity counts of the effective-lint-policy finding set `lint` reports for the loaded program; `findings` is its `total`."
+        },
+        "lint": { "$ref": "#/$defs/Verdict", "description": "The `lint` operation's verdict (`ok`/`exit`) for this session and input, including a configured `--fail-on` gate." },
+        "check": { "$ref": "#/$defs/Verdict", "description": "The `check` operation's verdict (`ok`/`exit`) for this session and input." },
         "settings": { "type": ["array", "null"], "items": { "$ref": "#/$defs/SettingsNode" }, "description": "The program's settings block projected read-only (#836): section and member names with scalar values — `null` when the program declares no settings block." }
       },
       "additionalProperties": true
