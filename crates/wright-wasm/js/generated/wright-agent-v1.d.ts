@@ -866,11 +866,42 @@ export interface ProjectResult {
   subroutines: number
   rules: number
   symbols: number
+  /**
+   * Total findings the session's effective lint policy reports — the same set the `lint` operation reports; `findingCounts` splits the set by severity.
+   */
   findings: number
+  /**
+   * Per-severity counts of the effective-lint-policy finding set `lint` reports for the loaded program; `findings` is its `total`.
+   */
+  findingCounts?: {
+    total: number
+    error: number
+    warning: number
+    info: number
+    [k: string]: unknown
+  }
+  lint?: Verdict
+  check?: Verdict1
   /**
    * The program's settings block projected read-only (#836): section and member names with scalar values — `null` when the program declares no settings block.
    */
   settings?: SettingsNode[] | null
+  [k: string]: unknown
+}
+/**
+ * The `lint` operation's verdict (`ok`/`exit`) for this session and input, including a configured `--fail-on` gate.
+ */
+export interface Verdict {
+  ok: boolean
+  exit: number
+  [k: string]: unknown
+}
+/**
+ * The `check` operation's verdict (`ok`/`exit`) for this session and input.
+ */
+export interface Verdict1 {
+  ok: boolean
+  exit: number
   [k: string]: unknown
 }
 export interface SettingsNode {
@@ -1417,6 +1448,17 @@ export interface RepeatedValue1 {
 export interface LintRuleSummary {
   id: string
   effectiveSeverity: string
+  [k: string]: unknown
+}
+/**
+ * The `ok`/`exit` verdict pair an operation's workflow envelope reports for the same input and session.
+ *
+ * This interface was referenced by `WrightAgentContractV1`'s JSON-Schema
+ * via the `definition` "Verdict".
+ */
+export interface Verdict2 {
+  ok: boolean
+  exit: number
   [k: string]: unknown
 }
 export type CapabilitiesResult = Capabilities
