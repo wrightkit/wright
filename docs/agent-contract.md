@@ -89,11 +89,7 @@ operations (`symbols`, `references` + `usage`, `cfg`, `callGraph`,
 divergent semantics. The in-process embedding API can call
 `ToolService::handle` directly.
 
-Use `wright serve --transport mcp [INPUT]` for MCP over stdio (#473,
-ADR-0020). The adapter speaks newline-delimited JSON-RPC 2.0 and implements
-`initialize` (with protocol-version negotiation), `ping`, `tools/list`, and
-`tools/call`. Each operation in the set below is one tool named `wright_`
-plus the operation in snake case:
+Use `wright serve --transport mcp [INPUT]` for MCP over stdio (#473, ADR-0020): newline-delimited JSON-RPC 2.0 implementing `initialize` (protocol-version negotiation), `ping`, `tools/list`, and `tools/call`. Each operation below is one tool named `wright_` plus the snake-case operation:
 
 | Operation | Tool |
 | --- | --- |
@@ -119,10 +115,10 @@ plus the operation in snake case:
 | `lookup` | `wright_lookup` |
 | `simulate` | `wright_simulate` |
 
-`tools/list` contains a tool only when its operation is in this set and
+`tools/list` lists a tool only when its operation is in this set and
 advertised by `capabilities.operations`. `initialize`, `tools/list`, and the
-tool set itself are independent of whether the configured project currently
-loads. A broken project never hides tools (#512). Each tool's `inputSchema`
+tool set are independent of whether the configured project loads: a broken
+project never hides tools (#512). Each tool's `inputSchema`
 is derived from the operation's request schema with `op` removed (the tool
 name carries it); the Workshop edit tools also omit `sources`, which then
 defaults to the on-disk text (#472), and the provider tools likewise omit
@@ -130,16 +126,19 @@ defaults to the on-disk text (#472), and the provider tools likewise omit
 project (#548). `tools/call`
 arguments are the request fields.
 
-A successful service `result` is returned unchanged as the tool result's JSON
-text content. A service refusal is a tool result with `isError: true` whose
+A successful service `result` is the tool result's JSON text content,
+unchanged. A service refusal is a tool result with `isError: true` whose
 content carries the same `{code, message}`. Edit operations report their
-outcome inside the result payload (`ok` plus `diagnostics`), which passes
-through as ordinary content. The adapter does not reinterpret it. MCP
+outcome inside the result payload (`ok`, `diagnostics`), passed through as
+ordinary content — the adapter does not reinterpret it. MCP
 protocol errors (unknown tool or method, malformed arguments) are JSON-RPC
-`error` responses and never become tool results.
+`error` responses, never tool results.
 
-The released `wright` binary includes `serve`, so each supported installation
-channel can use the session contract without a separate runtime.
+Tools carry MCP `annotations` (read-only, non-destructive, idempotent,
+closed-world); a result may append a `<hint>` block: [MCP hints](agent-mcp-hints.md).
+
+The released `wright` binary includes `serve`, so every channel can use the
+session contract without a separate runtime.
 
 ### Client tool definitions for code-executing agents (#535)
 

@@ -2,11 +2,44 @@ use serde_json::{Map, Value, json};
 
 const AGENT_SCHEMA: &str = include_str!("../../../schemas/wright-agent-v1.schema.json");
 
+/// MCP tool annotations (spec `ToolAnnotations`): behavioral hints a host
+/// may rely on without calling the tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ToolAnnotations {
+    pub(crate) read_only: bool,
+    pub(crate) destructive: bool,
+    pub(crate) idempotent: bool,
+    pub(crate) open_world: bool,
+}
+
+impl ToolAnnotations {
+    /// The MCP `annotations` object for one tool.
+    pub(crate) fn to_json(self) -> Value {
+        json!({
+            "readOnlyHint": self.read_only,
+            "destructiveHint": self.destructive,
+            "idempotentHint": self.idempotent,
+            "openWorldHint": self.open_world,
+        })
+    }
+}
+
+/// Every MCP-exposed operation is a local read or a validation: it never
+/// writes an input file, so a host may treat it as read-only,
+/// non-destructive, idempotent, and closed-world.
+pub(crate) const READ_ONLY_LOCAL: ToolAnnotations = ToolAnnotations {
+    read_only: true,
+    destructive: false,
+    idempotent: true,
+    open_world: false,
+};
+
 pub(crate) struct ToolSpec {
     pub(crate) op: &'static str,
     pub(crate) request_def: &'static str,
     pub(crate) drop_fields: &'static [&'static str],
     pub(crate) mcp: bool,
+    pub(crate) annotations: ToolAnnotations,
     pub(crate) description: &'static str,
     #[allow(dead_code)]
     pub(crate) result: &'static str,
@@ -18,6 +51,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CapabilitiesRequest",
         drop_fields: &[],
         mcp: false,
+        annotations: READ_ONLY_LOCAL,
         description: "The service contract: name and version, the advertised operations, the result-schema map, languages, and profiles.",
         result: "the service contract payload",
     },
@@ -26,6 +60,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "ProjectRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The loaded canonical program summary: origin, `sourceFiles` (the loaded source paths, entry file first), file count, and counts of variables, subroutines, rules, symbols, and findings under the session's effective lint policy. `findingCounts` splits those findings by severity, and `lint` and `check` carry the `ok`/`exit` verdicts those operations report for this session. Its `snapshot` scopes the numeric ids the program reports.",
         result: "the loaded program's origin, source files, counts, and issuing snapshot",
     },
@@ -34,6 +69,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "RulesRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The canonical Workshop rules in the loaded program, optionally narrowed by `rule`, `file`, or `max`; `content` adds each rule's conditions and actions as canonical call trees. `rule` accepts a numeric id, a name, or a `NAME#N` ordinal; a numeric `rule` requires the `snapshot` generation that issued it.",
         result: "the program's rules and issuing snapshot, `selection` joined when a selector or `content` was sent",
     },
@@ -42,6 +78,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "SymbolsRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Every symbol in the loaded program, optionally narrowed by `kind` (`globalVariable`, `playerVariable`, `subroutine`, `rule`), `file`, or `max`. Issues the numeric ids other tools accept, scoped by the response's `snapshot`.",
         result: "the program's symbols and issuing snapshot, `selection` joined when `file`/`max` was sent",
     },
@@ -50,6 +87,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "ReferencesRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "References to a symbol, addressed by its numeric id, its `NAME`, or `KIND:NAME`, optionally narrowed by `kind` (`declaration`, `definition`, `read`, `write`, `call`), `rule` (a numeric id, `NAME`, or `NAME#N`), `file`, or `max`. A numeric `symbol` or `rule` requires the `snapshot` generation that issued it.",
         result: "the symbol's usage header, references, and issuing snapshot; `selection` joined when a selector was sent",
     },
@@ -58,6 +96,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "UsageRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Usage counts for a symbol, addressed by its numeric id, its `NAME`, or `KIND:NAME`. A numeric `symbol` requires the `snapshot` generation that issued it.",
         result: "the symbol's usage counts, its resolved id and kind, and the issuing snapshot",
     },
@@ -66,6 +105,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CfgRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The control-flow graph of one rule, addressed by its numeric id, `NAME`, or `NAME#N`, optionally narrowed by `kind` (`entry`, `exit`, `block`, `if`, `while`, `for`) or `max`. A numeric `rule` requires the `snapshot` generation that issued it.",
         result: "the rule's control-flow graph plus selection when a selector was sent",
     },
@@ -74,6 +114,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "FindingsRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The project's check and analysis findings, optionally narrowed by `severity` (`info`, `warning`, `error`), `rule`, `file`, or `max`.",
         result: "the project's findings and issuing snapshot, `selection` joined when a selector was sent",
     },
@@ -82,6 +123,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "PersistentObjectsRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The program's persistent Workshop object facts.",
         result: "the program's persistent object facts and issuing snapshot",
     },
@@ -90,6 +132,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "LintRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Lint findings with effective severities, optionally narrowed by `severity` (`info`, `warning`, `error`), `rule`, `file`, or `max`; `all` returns every selected finding.",
         result: "finding counts, selected findings, and the issuing snapshot; `all` lifts the default cap",
     },
@@ -98,6 +141,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "LintRulesRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The registered lint rules with full metadata and the effective configuration for this project.",
         result: "the registered lint rules, effective configuration, and issuing snapshot",
     },
@@ -106,6 +150,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CallGraphRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "The subroutine call graph: caller rules mapped to callee subroutines, optionally narrowed by `caller`, `callee`, or `max`.",
         result: "the subroutine call-graph edges, selection-wrapped when a selector was sent",
     },
@@ -114,6 +159,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CostEstimateRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Generated-resource cost estimates: exact counts plus findings.",
         result: "generated-resource counts, findings, and the issuing snapshot, `selection` joined when a selector was sent",
     },
@@ -122,6 +168,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "TargetMetadataRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Canonical target and catalog metadata used to address edit targets.",
         result: "the canonical target/catalog metadata",
     },
@@ -130,6 +177,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CompileRequest",
         drop_fields: &[],
         mcp: false,
+        annotations: READ_ONLY_LOCAL,
         description: "Compile the loaded project, write the program to a file, and report status, diagnostics, path and digest. `to` selects the Workshop output locale (e.g. \"en-US\", \"zh-CN\") to convert client-localized text; the input locale is unchanged.",
         result: "the wright-result/v1 compile envelope",
     },
@@ -138,6 +186,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "CheckRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Check the loaded project and report diagnostics.",
         result: "the wright-result/v1 check envelope",
     },
@@ -146,6 +195,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "AnalyzeRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Workshop cost, complexity hotspots, risk indicators, and cross-cutting state, optionally narrowed by `severity` (`info`, `warning`, `error`), `rule`, `file`, or `max`; `all` expands every selected list. The envelope's `snapshot` scopes the ids the report issues.",
         result: "the essential wright-result/v1 analysis report and issuing snapshot",
     },
@@ -154,6 +204,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "InspectRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Program overview and leading rule names; `all` returns every rule name. The envelope's `snapshot` scopes the ids the overview issues.",
         result: "the essential wright-result/v1 inspection overview and issuing snapshot",
     },
@@ -162,6 +213,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "ValidateEditTransactionRequest",
         drop_fields: &["sources"],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Validate and preview a source-edit transaction atomically against the session's project; no filesystem writes. Sources default to the on-disk text.",
         result: "the transaction's validation status, diagnostics, and previews when valid",
     },
@@ -170,6 +222,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "ProviderValidateEditRequest",
         drop_fields: &["documents", "sources"],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Validate a caller-proposed source-edit transaction for a provider-owned language through the provider-backed pipeline: the provider validates each edited document and the edited project is rechecked; no filesystem writes. The document set defaults to the session's loaded project (every member's disk text at version 0, keyed by `file://` URI), so every `edits[].source` must be one of those URIs and each `source_identity` verifies against the member's disk text — errors in any member document block the transaction.",
         result: "the provider-validated transaction or a structured refusal",
     },
@@ -178,6 +231,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "EditStatementsRequest",
         drop_fields: &["sources"],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Insert, replace, or delete a raw Workshop rule's `conditions`/`actions` statements with `rule-content-v1` statement nodes — the same shape `rules` returns — instead of composing Workshop source by hand. Every `rule`+`list`+`index` address names a position in the program before any edit; `inputIdentity` must be the current `project` identity and `rule` accepts a numeric id, `NAME`, or `NAME#N`; a numeric `rule` needs the `snapshot` generation that issued it. Returns the assembled source-edit transaction and its validation preview; nothing is written.",
         result: "the assembled transaction, the validation status and diagnostics, and its preview when valid",
     },
@@ -186,6 +240,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "LookupRequest",
         drop_fields: &[],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Resolve a display name, near spelling, or guess to the language owner's accepted spelling and signature. Use it before writing in an unfamiliar language and when a name is rejected.",
         result: "the ranked matches with owner spellings, signatures, and vocabulary facts",
     },
@@ -194,6 +249,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "ListEntriesRequest",
         drop_fields: &[],
         mcp: false,
+        annotations: READ_ONLY_LOCAL,
         description: "List the owner's vocabulary of one kind in owner order, page by page, for editors; agents use `lookup`.",
         result: "one page of entries in the `lookup` entry shape, with the total and the next cursor",
     },
@@ -202,6 +258,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         request_def: "SimulateRequest",
         drop_fields: &["sources"],
         mcp: true,
+        annotations: READ_ONLY_LOCAL,
         description: "Simulate the loaded project under `athena` (ADR-0033): send `seconds` for a scenario-free run or an `athena` `scenario` (which owns the simulated time) — never both. `inputIdentity` must be the current `project` identity; a stale one refuses `edit-stale-source`. The loaded program's canonical Workshop text runs — for a source-language project that is the provider-compiled Workshop output.",
         result: "the wright-result/v1 simulate envelope carrying the unchanged `athena` trace — `outcome` (`complete`, `not_modeled` with `construct`/`tick`, or `missing_input`), `logs`, `globals`, `players`, `hud`, `effects`, `timeline`, `missingInputs`, `expectations`",
     },
