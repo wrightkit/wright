@@ -6,6 +6,11 @@ use wright_driver::service::{ToolRequest, ToolResponse, ToolService};
 use crate::serve::{jsonrpc_error, serve_lines};
 use crate::tooldefs::{TOOL_SPECS, ToolSpec, input_schema, tool_name};
 
+#[path = "mcp/hints.rs"]
+mod hints;
+
+use hints::{HintKind, HintThrottle};
+
 const PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
 struct Tool {
@@ -31,12 +36,14 @@ fn build_tools(service: &ToolService<'_>) -> (Vec<Tool>, String, String) {
 
 pub(crate) fn serve_mcp(service: &mut ToolService<'_>) -> ExitCode {
     let (tools, name, version) = build_tools(service);
+    let mut throttle = HintThrottle::default();
     serve_lines(|line| {
         dispatch_message(
             service,
             &tools,
             &name,
             &version,
+            &mut throttle,
             match line {
                 Ok(line) => line,
                 Err(_) => {
@@ -53,6 +60,7 @@ fn dispatch_message(
     tools: &[Tool],
     name: &str,
     version: &str,
+    throttle: &mut HintThrottle,
     line: &str,
 ) -> Option<Value> {
     let value: Value = match serde_json::from_str(line) {
@@ -90,9 +98,10 @@ fn dispatch_message(
                 "name": tool.name,
                 "description": tool.spec.description,
                 "inputSchema": tool.input_schema,
+                "annotations": tool.spec.annotations.to_json(),
             })).collect::<Vec<_>>(),
         })),
-        "tools/call" => call_tool(service, tools, &params),
+        "tools/call" => call_tool(service, tools, throttle, &params),
         other => Err((-32601, format!("Method not found: {other}"))),
     };
     Some(match result {
@@ -112,6 +121,7 @@ fn negotiate(requested: Option<&str>) -> &'static str {
 fn call_tool(
     service: &mut ToolService<'_>,
     tools: &[Tool],
+    throttle: &mut HintThrottle,
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = params
@@ -130,10 +140,17 @@ fn call_tool(
     request.insert("op".to_string(), Value::String(tool.spec.op.to_string()));
     let request = serde_json::from_value::<ToolRequest>(Value::Object(request))
         .map_err(|error| (-32602, format!("invalid arguments: {error}")))?;
-    Ok(tool_result(service.handle(&request)))
+    let response = service.handle(&request);
+    let generation = service.snapshot_generation();
+    let admitted = throttle.admit(generation, hints::candidates(&request, &response));
+    Ok(tool_result(response, &admitted))
 }
 
-fn tool_result(response: ToolResponse) -> Value {
+/// One MCP tool result: the JSON data block first, then — only when a
+/// hint condition holds and the throttle admits it — a separate `<hint>`
+/// text block. Hints never touch the data block, so a code-executing
+/// client still parses `content[0]` as the service result.
+fn tool_result(response: ToolResponse, hints: &[HintKind]) -> Value {
     let (payload, is_error) = match response {
         ToolResponse::Ok { result } => (result, false),
         ToolResponse::Error { error } => (
@@ -141,9 +158,11 @@ fn tool_result(response: ToolResponse) -> Value {
             true,
         ),
     };
-    let mut result = json!({
-        "content": [{ "type": "text", "text": payload.to_string() }],
-    });
+    let mut content = vec![json!({ "type": "text", "text": payload.to_string() })];
+    if let Some(block) = hints::content_block(hints) {
+        content.push(block);
+    }
+    let mut result = json!({ "content": content });
     if is_error {
         result["isError"] = Value::Bool(true);
     }
@@ -191,6 +210,46 @@ mod tests {
     }
 
     #[test]
+    fn mcp_tools_advertise_their_behavior_with_annotations() {
+        use wright_driver::{CompilerSession, InputSpec, SessionConfig, SourceKind};
+        let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("tests/fixtures/workshop/synthetic/basic-rule.ws");
+        let mut session = CompilerSession::new(SessionConfig {
+            input: InputSpec::Path(input),
+            kind: SourceKind::Workshop,
+            ..SessionConfig::default()
+        })
+        .unwrap();
+        let mut service = ToolService::new(&mut session).unwrap();
+        let (tools, name, version) = build_tools(&service);
+        let listed = dispatch_message(
+            &mut service,
+            &tools,
+            &name,
+            &version,
+            &mut HintThrottle::default(),
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        )
+        .unwrap();
+        let tools = listed["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 21);
+        for tool in tools {
+            let annotations = &tool["annotations"];
+            assert_eq!(
+                annotations["readOnlyHint"], true,
+                "{} is read-only: {tool}",
+                tool["name"]
+            );
+            assert_eq!(annotations["destructiveHint"], false, "{tool}");
+            assert_eq!(annotations["idempotentHint"], true, "{tool}");
+            assert_eq!(annotations["openWorldHint"], false, "{tool}");
+            assert_eq!(annotations.as_object().unwrap().len(), 4, "{tool}");
+        }
+    }
+
+    #[test]
     fn input_schemas_drop_op_and_edit_sources() {
         let defs = crate::tooldefs::schema_defs();
         let edit = TOOL_SPECS
@@ -235,22 +294,28 @@ mod tests {
 
     #[test]
     fn tool_result_passes_refusals_through_with_their_code() {
-        let refusal = tool_result(ToolResponse::Error {
-            error: wright_driver::service::ToolErrorInfo {
-                code: "edit-requires-provider".to_string(),
-                message: "raw edit operations cover Workshop input".to_string(),
-                class: Default::default(),
-                fields: Default::default(),
+        let refusal = tool_result(
+            ToolResponse::Error {
+                error: wright_driver::service::ToolErrorInfo {
+                    code: "edit-requires-provider".to_string(),
+                    message: "raw edit operations cover Workshop input".to_string(),
+                    class: Default::default(),
+                    fields: Default::default(),
+                },
             },
-        });
+            &[],
+        );
         assert_eq!(refusal["isError"], true);
         let payload: Value =
             serde_json::from_str(refusal["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(payload["code"], "edit-requires-provider");
 
-        let ok = tool_result(ToolResponse::Ok {
-            result: json!({"answer": 42}),
-        });
+        let ok = tool_result(
+            ToolResponse::Ok {
+                result: json!({"answer": 42}),
+            },
+            &[],
+        );
         assert!(ok.get("isError").is_none());
         let payload: Value =
             serde_json::from_str(ok["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -278,6 +343,7 @@ mod tests {
             &tools,
             &name,
             &version,
+            &mut HintThrottle::default(),
             r#"{"jsonrpc":"2.0","id":"abc","method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#,
         )
         .unwrap();
@@ -289,6 +355,7 @@ mod tests {
             &tools,
             &name,
             &version,
+            &mut HintThrottle::default(),
             r#"{"jsonrpc":"2.0","id":{"x":1},"method":"ping"}"#,
         )
         .unwrap();
@@ -317,6 +384,7 @@ mod tests {
             &tools,
             &name,
             &version,
+            &mut HintThrottle::default(),
             r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"wright_check","arguments":{}}}"#,
         )
         .unwrap();
@@ -328,6 +396,7 @@ mod tests {
             &tools,
             &name,
             &version,
+            &mut HintThrottle::default(),
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
         );
         assert!(response.is_none(), "a real notification gets no response");
@@ -353,6 +422,7 @@ mod tests {
             &tools,
             &name,
             &version,
+            &mut HintThrottle::default(),
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wright_references","arguments":{"symbol":{"id":0}}}}"#,
         )
         .unwrap();

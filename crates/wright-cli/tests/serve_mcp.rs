@@ -69,6 +69,23 @@ fn mcp_payload(response: &serde_json::Value) -> serde_json::Value {
         .expect("tool content is JSON")
 }
 
+/// The `<hint>` block a tool result appends after its JSON data block, or
+/// `None` when the result carries only the data block.
+fn mcp_hint(response: &serde_json::Value) -> Option<String> {
+    let content = response["result"]["content"]
+        .as_array()
+        .unwrap_or_else(|| panic!("content is a list: {response}"));
+    assert!(
+        content.len() <= 2,
+        "at most the data block and one hint block: {response}"
+    );
+    if content.len() == 1 {
+        return None;
+    }
+    assert_eq!(content[1]["type"], "text", "{response}");
+    Some(content[1]["text"].as_str().unwrap().to_string())
+}
+
 #[test]
 fn mcp_transport_lists_the_initial_tool_set_within_capabilities() {
     let input = corpus_workshop("synthetic/control-flow");
@@ -119,6 +136,17 @@ fn mcp_transport_lists_the_initial_tool_set_within_capabilities() {
         );
         assert!(tool["inputSchema"]["properties"].get("op").is_none());
         assert!(tool["description"].is_string());
+        assert_eq!(
+            tool["annotations"],
+            json!({
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            }),
+            "{} annotations",
+            tool["name"]
+        );
     }
     let validate_tool = tools
         .iter()
@@ -625,4 +653,84 @@ fn mcp_references_carry_the_excerpt_of_each_span() {
     for reference in references {
         assert_eq!(reference["excerpt"], "index", "{reference}");
     }
+}
+
+#[test]
+fn mcp_hints_are_conditional_throttled_and_separate_from_the_data_block() {
+    let input = corpus_workshop("synthetic/control-flow");
+    let source = std::fs::read_to_string(&input).unwrap();
+    let key = input.to_string_lossy().into_owned();
+    let lines = [
+        mcp_call(1, "wright_symbols", json!({"max": 1})),
+        mcp_call(2, "wright_symbols", json!({"max": 1})),
+        mcp_call(3, "wright_check", json!({})),
+        mcp_call(
+            4,
+            "wright_validate_edit_transaction",
+            json!({
+                "transaction": {
+                    "edits": [{
+                        "kind": "edit",
+                        "source": key,
+                        "source_identity": wright_driver::input_identity(&source),
+                        "range": {
+                            "start_line": 6, "start_col": 8,
+                            "end_line": 6, "end_col": 21,
+                        },
+                        "new_text": "bounded loop",
+                    }]
+                }
+            }),
+        ),
+        mcp_call(5, "wright_references", json!({"symbol": 0})),
+    ];
+    let responses = run_lines(
+        "mcp",
+        &input,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+
+    let truncated = mcp_payload(&responses[0]);
+    assert!(
+        truncated["selection"]["withheld"]
+            .as_u64()
+            .is_some_and(|withheld| withheld > 0),
+        "the selection withholds items: {truncated}"
+    );
+    let hint = mcp_hint(&responses[0]).expect("a truncated result carries a hint");
+    assert!(
+        hint.starts_with("<hint>\n") && hint.ends_with("\n</hint>"),
+        "{hint}"
+    );
+    assert!(hint.contains("all: true"), "{hint}");
+
+    assert!(
+        mcp_hint(&responses[1]).is_none(),
+        "the same hint is not repeated in one program generation: {}",
+        responses[1]
+    );
+
+    assert!(
+        mcp_hint(&responses[2]).is_none(),
+        "a clean check warrants no hint: {}",
+        responses[2]
+    );
+
+    let validated = mcp_payload(&responses[3]);
+    assert_eq!(validated["ok"], true, "{validated}");
+    assert!(
+        validated["preview"]
+            .as_array()
+            .is_some_and(|preview| !preview.is_empty()),
+        "the validated edit carries a preview: {validated}"
+    );
+    let hint = mcp_hint(&responses[3]).expect("a validated edit carries a hint");
+    assert!(hint.contains("Nothing was written"), "{hint}");
+    assert!(hint.contains("wright_check"), "{hint}");
+
+    assert_eq!(responses[4]["result"]["isError"], true, "{}", responses[4]);
+    assert_eq!(mcp_payload(&responses[4])["code"], "stale-id");
+    let hint = mcp_hint(&responses[4]).expect("a stale-id refusal carries a hint");
+    assert!(hint.contains("wright_project"), "{hint}");
+    assert!(hint.contains("wright_symbols"), "{hint}");
 }
