@@ -24,8 +24,9 @@ diagnostic and no lint findings. Packages live in a Wright-owned store
 `GITHUB_TOKEN` is optional and raises GitHub API limits.
 
 The registry holds the native rules `duplicate-condition`,
-`ongoing-condition-hot-path`, `repeated-value`, and `while-without-wait`,
-followed by the first-party package `wrightkit/lint-rules`, which ships
+`ongoing-condition-hot-path`, `repeated-value`, `while-without-wait`, and
+`local-value-stored`, followed by the first-party package
+`wrightkit/lint-rules`, which ships
 `expensive-loop-check`, `min-wait-loop`, and `nested-binder-lambda` as
 declarative rules (#1081). A revision of the first-party package is embedded
 in the binary, so these rules work offline with no `packages` entry; see
@@ -37,7 +38,8 @@ The following lint-policy flags configure the registry and are repeatable:
 * `--rule-file <PATH>`: load a local YAML rule file or directory.
 * `--disable-rule <ID>`: disable a rule by stable ID (`duplicate-condition`,
   `ongoing-condition-hot-path`, `repeated-value`, `while-without-wait`,
-  `expensive-loop-check`, `min-wait-loop`, `nested-binder-lambda`).
+  `local-value-stored`, `expensive-loop-check`, `min-wait-loop`,
+  `nested-binder-lambda`).
 * `--rule-severity <ID>:<off|warn|error>`: override a rule's project policy.
 
 `compile` and `check` accept these four flags too; their enabled lint findings
@@ -140,6 +142,7 @@ documentation, known limits, evidence class, tags) is served once by the
       { "id": "ongoing-condition-hot-path", "effectiveSeverity": "info" },
       { "id": "repeated-value", "effectiveSeverity": "warning" },
       { "id": "while-without-wait", "effectiveSeverity": "warning" },
+      { "id": "local-value-stored", "effectiveSeverity": "error" },
       { "id": "expensive-loop-check", "effectiveSeverity": "info" },
       { "id": "min-wait-loop", "effectiveSeverity": "warning" },
       { "id": "nested-binder-lambda", "effectiveSeverity": "warning" }
@@ -231,19 +234,21 @@ emit `error`.
 
 | Rule | Kind | Evidence class | Verdict |
 | --- | --- | --- | --- |
-| *(none)* | — | — | — |
+| `local-value-stored` | native | `runtime-validated` | `error` |
 
-All seven default rules — the four native rules and the three rules of the
-embedded first-party package — ship `warning` or `info` defaults:
+All eight default rules — the five native rules and the three rules of the
+embedded first-party package — ship one `error` default and `warning`/`info`
+defaults otherwise: `local-value-stored` (`runtime-validated`) → `error`;
 `min-wait-loop` (`static-indicator`), `duplicate-condition` (`exact`),
 `repeated-value` (`exact`), `while-without-wait` (`static-indicator`),
 `nested-binder-lambda` (`static-indicator`) → `warning`;
 `expensive-loop-check` (`heuristic`), `ongoing-condition-hot-path`
-(`heuristic`) → `info`. None is `runtime-validated`, so none justifies
-`error` and none needed a downgrade. Real-project runs over
-`tests/fixtures/workshop/real-world/*.ws` (overpy-cake, overpy-pixelart,
-overpy-client-to-server, reproducer-bastion-prophet) and the metrics
-corpus emit only `warning`/`info` findings.
+(`heuristic`) → `info`. `local-value-stored` is justified by real-client
+evidence: storing `Local Player` or `Input Binding String` in a variable
+makes the client reject the build at import with
+`局部值只能用于视觉效果或HUD动作`.
+Real-project runs over `tests/fixtures/workshop/real-world/*.ws` emit only
+`warning`/`info` findings.
 
 The boundaries that keep this true are enforced, not advisory:
 

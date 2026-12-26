@@ -117,6 +117,39 @@ pub(crate) const DUPLICATE_CONDITION: RuleMeta = RuleMeta {
     tags: &["correctness"],
 };
 
+pub(crate) const LOCAL_VALUE_STORED: RuleMeta = RuleMeta {
+    id: "local-value-stored",
+    default_severity: Severity::Error,
+    evidence: EvidenceClass::RuntimeValidated,
+    summary: "a client-local value is stored in a variable",
+    rationale: "Reject builds the client refuses to import because a client-local value is stored in a variable.",
+    documentation: concat!(
+        "A variable-writing action stores a value expression that contains a ",
+        "client-local value: `Local Player` or `Input Binding String`. The ",
+        "canonical Workshop descriptions state that `Local Player` is different ",
+        "for each end user and can only be accessed in actions affecting visuals ",
+        "or the HUD, and that both values cannot be stored in variables. The ",
+        "client rejects such a build at import with ",
+        "`局部值只能用于视觉效果或HUD动作`. The stored value tree is ",
+        "inspected for Set/Modify Global Variable, Set/Modify Player Variable, ",
+        "their At Index forms, Chase Global/Player Variable At Rate and Over ",
+        "Time, and member assignment; one finding is reported per local value ",
+        "identity per variable-writing action, at the first occurrence.",
+    ),
+    known_limits: concat!(
+        "Only the stored value expression of variable-writing actions is ",
+        "inspected. A local value in another argument position (such as the ",
+        "player argument of Set Player Variable or the bounds of a For loop), ",
+        "in a condition, or in a non-visual action argument is not reported: ",
+        "the client's acceptance boundary for those positions is not ",
+        "established. The local-value set is the two canonical value identities ",
+        "whose catalog descriptions state that they cannot be stored in ",
+        "variables; a future client-local value must be added here. Disabled ",
+        "and dead statements are excluded.",
+    ),
+    tags: &["correctness"],
+};
+
 pub(crate) const ONGOING_CONDITION_HOT_PATH: RuleMeta = RuleMeta {
     id: "ongoing-condition-hot-path",
     default_severity: Severity::Info,
@@ -232,6 +265,7 @@ impl Default for LintRegistry {
                 RegistryEntry::Native(ONGOING_CONDITION_HOT_PATH),
                 RegistryEntry::Native(REPEATED_VALUE),
                 RegistryEntry::Native(WHILE_WITHOUT_WAIT),
+                RegistryEntry::Native(LOCAL_VALUE_STORED),
             ],
         };
         let catalog = Catalog::builtin_ref().expect("the builtin Workshop catalog loads");

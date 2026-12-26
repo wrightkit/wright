@@ -1,5 +1,5 @@
 use serde_json::json;
-use workshop_rs::{Action, Program};
+use workshop_rs::{Action, Program, Rule};
 
 use super::symbols::RuleId;
 use super::traversal::{dead_actions, opens_block};
@@ -29,6 +29,21 @@ pub(crate) fn matching_end(actions: &[Action], start: usize) -> Option<usize> {
         }
     }
     None
+}
+
+pub(crate) fn loop_body(rule: &Rule, action: usize) -> Option<(usize, usize)> {
+    if !matches!(
+        rule.actions.get(action),
+        Some(
+            Action::While { .. }
+                | Action::ForGlobalVariable { .. }
+                | Action::ForPlayerVariable { .. }
+        )
+    ) {
+        return None;
+    }
+    let end = matching_end(&rule.actions, action)?;
+    Some((action + 1, end))
 }
 
 pub(super) fn cfg_response(program: &Program, rule: RuleId) -> Response {
