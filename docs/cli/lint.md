@@ -246,11 +246,9 @@ defaults otherwise: `local-value-stored` (`runtime-validated`) → `error`;
 (`heuristic`) → `info`. `local-value-stored` is justified by real-client
 evidence: storing `Local Player` or `Input Binding String` in a variable
 makes the client reject the build at import with
-`局部值只能用于视觉效果或HUD动作`, as in the compiled output of
-`OWBastion/Bastion` commit `03a4f2716a7aee32c662bcb172ce9eb394135fe0`.
-Real-project runs over `tests/fixtures/workshop/real-world/*.ws`
-(overpy-cake, overpy-pixelart, overpy-client-to-server,
-reproducer-bastion-prophet) emit only `warning`/`info` findings.
+`局部值只能用于视觉效果或HUD动作`.
+Real-project runs over `tests/fixtures/workshop/real-world/*.ws` emit only
+`warning`/`info` findings.
 
 The boundaries that keep this true are enforced, not advisory:
 

@@ -122,7 +122,7 @@ pub(crate) const LOCAL_VALUE_STORED: RuleMeta = RuleMeta {
     default_severity: Severity::Error,
     evidence: EvidenceClass::RuntimeValidated,
     summary: "a client-local value is stored in a variable",
-    rationale: "Reject builds the client refuses to import with `局部值只能用于视觉效果或HUD动作`.",
+    rationale: "Reject builds the client refuses to import because a client-local value is stored in a variable.",
     documentation: concat!(
         "A variable-writing action stores a value expression that contains a ",
         "client-local value: `Local Player` or `Input Binding String`. The ",
@@ -134,13 +134,7 @@ pub(crate) const LOCAL_VALUE_STORED: RuleMeta = RuleMeta {
         "inspected for Set/Modify Global Variable, Set/Modify Player Variable, ",
         "their At Index forms, Chase Global/Player Variable At Rate and Over ",
         "Time, and member assignment; one finding is reported per local value ",
-        "identity per variable-writing action, at the first occurrence. Real-client evidence: the compiled output ",
-        "of `OWBastion/Bastion` commit ",
-        "`03a4f2716a7aee32c662bcb172ce9eb394135fe0` fails to import with that ",
-        "message because `wrapPickCardDesc` stores `Input Binding String(...)` into ",
-        "player variable `eventOfferDesc`; a community negative probe records ",
-        "the same rejection for storing `Local Player` in a global variable ",
-        "(community error-string index 70076, not a Blizzard-published error code).",
+        "identity per variable-writing action, at the first occurrence.",
     ),
     known_limits: concat!(
         "Only the stored value expression of variable-writing actions is ",
