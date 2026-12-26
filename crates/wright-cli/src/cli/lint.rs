@@ -15,6 +15,12 @@ pub(crate) struct LintArgs {
     /// Return every finding.
     #[arg(long)]
     pub(crate) all: bool,
+    /// Compare this run against the named stored baseline.
+    #[arg(long, value_name = "NAME", conflicts_with = "fix")]
+    pub(crate) baseline: Option<String>,
+    /// Record this run's complete result under the named baseline.
+    #[arg(long, value_name = "NAME", conflicts_with = "fix")]
+    pub(crate) save_baseline: Option<String>,
     /// Show the automated fixes lint offers for fixable findings as a
     /// validated diff, without writing (#556).
     #[arg(long, conflicts_with = "all")]

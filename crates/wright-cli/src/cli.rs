@@ -191,6 +191,12 @@ pub(crate) struct ReportArgs {
     /// Return every selected item instead of the default bounded report.
     #[arg(long)]
     pub(crate) all: bool,
+    /// Compare this run against the named stored baseline.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) baseline: Option<String>,
+    /// Record this run's complete result under the named baseline.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) save_baseline: Option<String>,
     #[command(flatten)]
     pub(crate) common: CommonArgs,
     #[command(flatten)]

@@ -186,6 +186,11 @@ fn run_workflow(command: Command) -> ExitCode {
         Command::Check(args) => {
             let mut config = config_from_common(&args.common);
             config.selection = selection_from_args(&args.select);
+            config.run = wright_driver::config::RunOptions {
+                baseline: args.baseline.clone(),
+                save_baseline: args.save_baseline.clone(),
+                ..Default::default()
+            };
             if let Err(message) = args.policy.apply_to(&mut config) {
                 present::terminal::report_error(
                     present::Presentation::from_common(&args.common),

@@ -264,6 +264,8 @@ fn lint_findings(service: &mut ToolService<'_>) -> Vec<serde_json::Value> {
     match service.handle(&ToolRequest::Lint {
         selection: FindingSelection::default(),
         all: true,
+        baseline: None,
+        save_baseline: None,
     }) {
         ToolResponse::Ok { result } => result["findings"].as_array().unwrap().clone(),
         ToolResponse::Error { error } => panic!("lint failed: {error:?}"),

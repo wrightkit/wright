@@ -285,6 +285,14 @@ export interface CheckRequest {
    * Return every list item instead of the default cap; explicit filters and max still apply.
    */
   all?: boolean
+  /**
+   * Compare this run's complete diagnostic set against the stored project baseline of this name (`.wright/records`); `result.delta` reports new, resolved, and unchanged entries.
+   */
+  baseline?: string
+  /**
+   * Record this run's complete diagnostic set, counts, and verdict as the stored project baseline of this name.
+   */
+  saveBaseline?: string
 }
 export interface AnalyzeRequest {
   op: 'analyze'
@@ -372,6 +380,14 @@ export interface LintRequest {
    * Return every list item instead of the default cap; explicit filters and max still apply.
    */
   all?: boolean
+  /**
+   * Compare this run's complete finding set against the stored project baseline of this name (`.wright/records`); `result.delta` reports new, resolved, and unchanged entries.
+   */
+  baseline?: string
+  /**
+   * Record this run's complete finding set, counts, and verdict as the stored project baseline of this name.
+   */
+  saveBaseline?: string
 }
 export interface LintRulesRequest {
   op: 'lintRules'
@@ -422,6 +438,10 @@ export interface ValidateEditTransactionRequest {
    */
   sources?: Sources | null
   transaction: EditTransaction
+  /**
+   * One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk.
+   */
+  intent?: string
 }
 /**
  * Source name → full current text. On `validateEditTransaction` the key is the loaded input's source spelling and the field may be omitted (the service reads the named files from disk, #472). On `providerValidateEdit` the keys are `documents` URIs covering every `edits[].source` — an edit into an unsupplied source refuses `edit-unknown-source`. The text is the precondition each edit's `source_identity` verifies against and the text edits apply to.
@@ -490,6 +510,10 @@ export interface ProviderValidateEditRequest {
    * Optional project root the provider resolves the project from.
    */
   project_root?: string | null
+  /**
+   * One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk.
+   */
+  intent?: string
 }
 /**
  * URI → `Document` map: the caller-owned project document set the provider operates on. `providerValidateEdit` refuses an `edits[].source` outside the set with `edit-unknown-source`.
@@ -538,6 +562,10 @@ export interface EditStatementsRequest {
    * @minItems 1
    */
   edits: [StatementEdit, ...StatementEdit[]]
+  /**
+   * One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk.
+   */
+  intent?: string
 }
 /**
  * A `workshop-rs/rule-content-v1` statement document — the same node shape `rules` returns in `conditions`/`actions`: `{"value": <value node>}` for a condition, `{"call": "<id>", "args": [...]}` for an action; `disabled` may accompany either. `span`/`spans` keys are output-only and refused.
@@ -710,6 +738,7 @@ export interface CompilePayload {
 }
 export interface CheckPayload {
   program: AnalyzedProgramSummary
+  delta?: Delta
   /**
    * Shared follow-up commands rendered as `next:` records (#792); each entry is a complete `wright` command line.
    */
@@ -727,6 +756,56 @@ export interface AnalyzedProgramSummary {
   subroutines: number
   rules: number
   [k: string]: unknown
+}
+/**
+ * Diagnostic delta against a stored baseline when `baseline` was compared; essential results bound `new`/`resolved` and `all` lifts the cap.
+ */
+export interface Delta {
+  /**
+   * The stored baseline compared against, spelled `baseline:<name>`.
+   */
+  reference: string
+  baseline: DeltaSummary
+  current: DeltaSummary
+  /**
+   * Findings (or check diagnostics) present now beyond the baseline multiset.
+   */
+  new: DeltaItem[]
+  /**
+   * Baseline entries no longer present.
+   */
+  resolved: DeltaItem[]
+  unchanged: number
+  truncated?: Truncation
+}
+export interface DeltaSummary {
+  ok: boolean
+  exit: number
+  total: number
+  error: number
+  warning: number
+  info: number
+}
+export interface DeltaItem {
+  code: string
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  location?: string
+  [k: string]: unknown
+}
+export interface Truncation {
+  [k: string]: {
+    total: number
+    shown: number
+    truncated: number
+    expand: string
+    /**
+     * Per-code counts over the full list before this cap (#791); omitted for lists whose items carry no `code`.
+     */
+    byCode?: {
+      [k: string]: number
+    }
+  }
 }
 export interface AnalyzePayload {
   program: AnalyzedProgramSummary1
@@ -795,20 +874,6 @@ export interface RepeatedValue {
    * Whether the finding's `span` is the expression's own span or the enclosing loop action's span (#791).
    */
   spanKind: 'expression' | 'enclosing-loop'
-}
-export interface Truncation {
-  [k: string]: {
-    total: number
-    shown: number
-    truncated: number
-    expand: string
-    /**
-     * Per-code counts over the full list before this cap (#791); omitted for lists whose items carry no `code`.
-     */
-    byCode?: {
-      [k: string]: number
-    }
-  }
 }
 export interface SelectionSummary {
   total: number
@@ -882,6 +947,7 @@ export interface ProjectResult {
   }
   lint?: Verdict
   check?: Verdict1
+  record?: ProjectRecord
   /**
    * The program's settings block projected read-only (#836): section and member names with scalar values — `null` when the program declares no settings block.
    */
@@ -900,6 +966,44 @@ export interface Verdict {
  * The `check` operation's verdict (`ok`/`exit`) for this session and input.
  */
 export interface Verdict1 {
+  ok: boolean
+  exit: number
+  [k: string]: unknown
+}
+/**
+ * Project record summary when records exist: usable saved baselines for this input/policy and recent validated edit changes with caller intent.
+ */
+export interface ProjectRecord {
+  baselines: {
+    kind: 'lint' | 'check'
+    name: string
+    verdict: Verdict2
+    counts: {
+      total: number
+      error: number
+      warning: number
+      info: number
+    }
+  }[]
+  /**
+   * Recent validated edit transactions, newest first; pending entries become applied when previewed source identities match disk.
+   */
+  changes: {
+    id: number
+    status: 'pending' | 'applied'
+    kind: string
+    intent?: string
+    edits: number
+    sources: string[]
+  }[]
+}
+/**
+ * The `ok`/`exit` verdict pair an operation's workflow envelope reports for the same input and session.
+ *
+ * This interface was referenced by `WrightAgentContractV1`'s JSON-Schema
+ * via the `definition` "Verdict".
+ */
+export interface Verdict2 {
   ok: boolean
   exit: number
   [k: string]: unknown
@@ -1112,6 +1216,7 @@ export interface LintPayload {
   exit?: number
   inputIdentity?: string
   fixes?: unknown[]
+  delta?: Delta1
   counts: {
     [k: string]: unknown
   }
@@ -1123,6 +1228,27 @@ export interface LintPayload {
   next: string[]
   truncation?: Truncation
   selection?: SelectionSummary
+}
+/**
+ * Finding delta against a stored baseline when `baseline` was compared; essential results bound `new`/`resolved` and `all` lifts the cap.
+ */
+export interface Delta1 {
+  /**
+   * The stored baseline compared against, spelled `baseline:<name>`.
+   */
+  reference: string
+  baseline: DeltaSummary
+  current: DeltaSummary
+  /**
+   * Findings (or check diagnostics) present now beyond the baseline multiset.
+   */
+  new: DeltaItem[]
+  /**
+   * Baseline entries no longer present.
+   */
+  resolved: DeltaItem[]
+  unchanged: number
+  truncated?: Truncation
 }
 export interface LintRulesResult {
   rules: LintRule[]
@@ -1450,16 +1576,47 @@ export interface LintRuleSummary {
   effectiveSeverity: string
   [k: string]: unknown
 }
-/**
- * The `ok`/`exit` verdict pair an operation's workflow envelope reports for the same input and session.
- *
- * This interface was referenced by `WrightAgentContractV1`'s JSON-Schema
- * via the `definition` "Verdict".
- */
-export interface Verdict2 {
-  ok: boolean
-  exit: number
-  [k: string]: unknown
+export interface Delta2 {
+  /**
+   * The stored baseline compared against, spelled `baseline:<name>`.
+   */
+  reference: string
+  baseline: DeltaSummary
+  current: DeltaSummary
+  /**
+   * Findings (or check diagnostics) present now beyond the baseline multiset.
+   */
+  new: DeltaItem[]
+  /**
+   * Baseline entries no longer present.
+   */
+  resolved: DeltaItem[]
+  unchanged: number
+  truncated?: Truncation
+}
+export interface ProjectRecord1 {
+  baselines: {
+    kind: 'lint' | 'check'
+    name: string
+    verdict: Verdict2
+    counts: {
+      total: number
+      error: number
+      warning: number
+      info: number
+    }
+  }[]
+  /**
+   * Recent validated edit transactions, newest first; pending entries become applied when previewed source identities match disk.
+   */
+  changes: {
+    id: number
+    status: 'pending' | 'applied'
+    kind: string
+    intent?: string
+    edits: number
+    sources: string[]
+  }[]
 }
 export type CapabilitiesResult = Capabilities
 export type RulesResult = RulesListingResult
