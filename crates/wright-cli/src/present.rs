@@ -14,9 +14,13 @@ use wright_driver::result::Envelope;
 
 use crate::cli::{ColorArg, CommonArgs, OutputFormatArg, RendererArg};
 
+use github::{GithubAnnotation, bound_annotations};
+
 pub(crate) mod addresses;
 mod common;
+pub(crate) mod delta;
 mod findings;
+mod github;
 mod result;
 pub(crate) mod terminal;
 
@@ -32,6 +36,7 @@ pub(crate) use common::{
 };
 pub(crate) use findings::{
     finding_head, finding_location_line, finding_location_span, finding_section, lint_footer,
+    withheld,
 };
 #[cfg(test)]
 use findings::{
@@ -42,6 +47,7 @@ use crate::plain;
 
 const MAX_WIDTH: u16 = 100;
 const COMPACT_BELOW: u16 = 90;
+const GITHUB_SUMMARY_BUDGET: usize = 900_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Presentation {
@@ -373,60 +379,6 @@ fn dim(value: &str, color: bool) -> String {
     }
 }
 
-struct GithubAnnotation {
-    kind: &'static str,
-    props: Vec<String>,
-    title: String,
-    message: String,
-    path: String,
-    line: u64,
-    col: u64,
-}
-
-impl GithubAnnotation {
-    fn key(&self) -> (u8, String, String, u64, u64) {
-        (
-            (self.kind != "error") as u8,
-            self.title.clone(),
-            self.path.clone(),
-            self.line,
-            self.col,
-        )
-    }
-}
-
-const GITHUB_ANNOTATION_LIMIT: usize = 10;
-
-const GITHUB_SUMMARY_BUDGET: usize = 900_000;
-
-fn bound_annotations(annotations: &mut Vec<GithubAnnotation>) -> usize {
-    annotations.sort_by_key(|annotation| (annotation.kind != "error") as u8);
-    let mut seen = std::collections::BTreeSet::new();
-    annotations.retain(|annotation| seen.insert(annotation.key()));
-    let mut errors = 0usize;
-    let mut warnings = 0usize;
-    let mut withheld = 0usize;
-    annotations.retain(|annotation| {
-        let shown = match annotation.kind {
-            "error" => {
-                errors += 1;
-                errors <= GITHUB_ANNOTATION_LIMIT
-            }
-            _ => {
-                warnings += 1;
-                warnings <= GITHUB_ANNOTATION_LIMIT
-            }
-        };
-        if shown {
-            true
-        } else {
-            withheld += 1;
-            false
-        }
-    });
-    withheld
-}
-
 fn render_github<T: serde::Serialize + ResultPresentation + plain::PlainReport>(
     envelope: &Envelope<T>,
     ctx: &RenderContext<'_>,
@@ -718,6 +670,13 @@ fn emit_summary<T: serde::Serialize + ResultPresentation>(
     );
     if let Some(metadata) = envelope.result.metadata() {
         section.push_str(&format!("{metadata}\n\n"));
+    }
+    if let Some(delta) = envelope.result.baseline_delta() {
+        section.push_str(&delta::summary_markdown(
+            delta,
+            &envelope.command,
+            ctx.presentation.all,
+        ));
     }
     if let Some(comparison) = envelope.comparison.as_ref().filter(|c| c.is_object()) {
         let delta = comparison["totalDelta"].as_i64().unwrap_or(0);

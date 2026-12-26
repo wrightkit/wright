@@ -16,7 +16,7 @@ impl ToolService<'_> {
         let (loaded, semantic) = self.snapshot_and_semantic();
         let lint = self
             .session
-            .lint_loaded(loaded.clone(), &semantic, &Default::default());
+            .lint_loaded(loaded.clone(), &semantic, &Default::default(), None);
         let findings_meta = &lint.result.findings_meta;
         let count = |severity: crate::diag::Severity| {
             findings_meta
@@ -24,9 +24,9 @@ impl ToolService<'_> {
                 .filter(|meta| meta.severity == severity)
                 .count()
         };
-        let check = self.session.check();
+        let check = self.session.check_with_record(None);
         let total = findings_meta.len();
-        json!({
+        let mut value = json!({
             "origin": { "kind": loaded.origin.kind, "locale": loaded.origin.locale },
             "inputIdentity": loaded.input.identity, "files": loaded.source_files.len().max(1),
             "sourceFiles": loaded.source_files.as_slice(), "globalVariables": loaded.program.global_variables.len(),
@@ -42,6 +42,10 @@ impl ToolService<'_> {
             "lint": { "ok": lint.ok, "exit": lint.exit },
             "check": { "ok": check.ok, "exit": check.exit },
             "settings": loaded.program.settings.as_ref().map(super::settings::settings_json),
-        })
+        });
+        if let Some(record) = self.session.project_record_json(&loaded) {
+            value["record"] = record;
+        }
+        value
     }
 }

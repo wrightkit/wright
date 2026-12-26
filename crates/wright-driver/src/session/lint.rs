@@ -6,11 +6,13 @@
 use wright_analyzer::canonical::SemanticService;
 use wright_analyzer::service::Request;
 
+use super::record::{BaselineData, replace_with_usage_error};
 use super::{
     CompilerSession, Loaded, ProviderOperation, findings_with_meta, full_finding_max,
-    program_summary, select_findings, service_response,
+    prepare_findings, program_summary, service_response,
 };
 use crate::progress::{ProgressEvent, ProgressPhase, ProgressUnit};
+use crate::record::{RecordOptions, Verdict};
 use crate::result::{Envelope, LintResult};
 
 impl CompilerSession {
@@ -57,7 +59,11 @@ impl CompilerSession {
         loaded: Loaded,
         service: &SemanticService<'_>,
         selection: &crate::select::FindingSelection,
+        record: Option<&RecordOptions>,
     ) -> Envelope<LintResult> {
+        let want_record = record.is_some_and(RecordOptions::is_active);
+        let options = record.cloned();
+        let mut captured = None;
         let mut envelope = self.with_loaded(
             "lint",
             |_| Ok(loaded),
@@ -70,41 +76,14 @@ impl CompilerSession {
                     configured = service.with_lint_config(session.config.lint.clone());
                     &configured
                 };
-                session.progress(ProgressEvent::new(ProgressPhase::SemanticAnalysis));
-                let program = program_summary(service, &loaded);
-                let lint_rules = service_response(service, &Request::LintRules);
-                let lint_rule_count = lint_rules
-                    .pointer("/rules")
-                    .and_then(serde_json::Value::as_array)
-                    .map_or(0, Vec::len);
-                session.progress(ProgressEvent::with_count(
-                    ProgressPhase::Linting,
-                    lint_rule_count,
-                    ProgressUnit::Rules,
-                ));
-                let (findings, findings_meta, outcome) = select_findings(
-                    service,
-                    &loaded,
-                    session.catalog(),
-                    selection,
-                    findings_with_meta(service),
-                );
-                let (rules, config, skipped) = crate::result::split_lint_rules(&lint_rules);
-                LintResult {
-                    input_identity: loaded.input.identity.clone(),
-                    program,
-                    rules,
-                    config,
-                    findings: serde_json::Value::Array(findings),
-                    findings_meta,
-                    skipped,
-                    selection: outcome,
-                    fixes: None,
-                    next: crate::result::next::list(crate::result::next::LINT),
-                }
+                let (result, data) =
+                    lint_payload(session, &loaded, service, selection, want_record);
+                captured = data;
+                result
             },
         );
         lint_verdict(&mut envelope, self.config.fail_on);
+        apply_lint_record(self, &mut envelope, captured, options);
         envelope
     }
 
@@ -124,6 +103,16 @@ impl CompilerSession {
     /// MCP, embedding) reports the same verdict for the same input.
     #[hotpath::measure]
     pub fn lint(&mut self) -> Envelope<LintResult> {
+        let options = RecordOptions::from_run(&self.config);
+        self.lint_inner(Some(&options))
+    }
+
+    /// Lint without record baseline side effects: used by `lint --fix`,
+    /// whose own write loop records applied changes separately.
+    pub(crate) fn lint_inner(&mut self, record: Option<&RecordOptions>) -> Envelope<LintResult> {
+        let want_record = record.is_some_and(RecordOptions::is_active);
+        let options = record.cloned();
+        let mut captured = None;
         let mut envelope = self.with_loaded(
             "lint",
             |session| session.load_with_operation(ProviderOperation::Compile),
@@ -137,42 +126,93 @@ impl CompilerSession {
                     configured = shared.with_lint_config(session.config.lint.clone());
                     &configured
                 };
-                session.progress(ProgressEvent::new(ProgressPhase::SemanticAnalysis));
-                let program = program_summary(service, &loaded);
-                let lint_rules = service_response(service, &Request::LintRules);
-                let lint_rule_count = lint_rules
-                    .pointer("/rules")
-                    .and_then(serde_json::Value::as_array)
-                    .map_or(0, Vec::len);
-                session.progress(ProgressEvent::with_count(
-                    ProgressPhase::Linting,
-                    lint_rule_count,
-                    ProgressUnit::Rules,
-                ));
-                let (findings, findings_meta, selection) = select_findings(
-                    service,
-                    &loaded,
-                    session.catalog(),
-                    &session.config.selection,
-                    findings_with_meta(service),
-                );
-                let (rules, config, skipped) = crate::result::split_lint_rules(&lint_rules);
-                LintResult {
-                    input_identity: loaded.input.identity.clone(),
-                    program,
-                    rules,
-                    config,
-                    findings: serde_json::Value::Array(findings),
-                    findings_meta,
-                    skipped,
-                    selection,
-                    fixes: None,
-                    next: crate::result::next::list(crate::result::next::LINT),
-                }
+                let selection = session.config.selection.clone();
+                let (result, data) =
+                    lint_payload(session, &loaded, service, &selection, want_record);
+                captured = data;
+                result
             },
         );
         lint_verdict(&mut envelope, self.config.fail_on);
+        apply_lint_record(self, &mut envelope, captured, options);
         envelope
+    }
+}
+
+/// Build the lint result and, when a baseline request is active, the complete
+/// pre-selection finding set paired with its baseline context.
+fn lint_payload(
+    session: &CompilerSession,
+    loaded: &Loaded,
+    service: &SemanticService<'_>,
+    selection: &crate::select::FindingSelection,
+    want_record: bool,
+) -> (
+    LintResult,
+    Option<(crate::record::BaselineContext, BaselineData)>,
+) {
+    session.progress(ProgressEvent::new(ProgressPhase::SemanticAnalysis));
+    let program = program_summary(service, loaded);
+    let lint_rules = service_response(service, &Request::LintRules);
+    let lint_rule_count = lint_rules
+        .pointer("/rules")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    session.progress(ProgressEvent::with_count(
+        ProgressPhase::Linting,
+        lint_rule_count,
+        ProgressUnit::Rules,
+    ));
+    let (rows, meta) = findings_with_meta(service);
+    let prepared = prepare_findings(
+        serde_json::Value::Array(rows),
+        service,
+        loaded,
+        session.catalog(),
+    );
+    let record = want_record.then(|| {
+        let entries = crate::record::lint_entries(&prepared, &meta);
+        let data = session.baseline_data(entries, loaded.input.identity.clone());
+        (session.baseline_context(loaded), data)
+    });
+    let (findings, findings_meta, outcome) =
+        selection.apply_findings_meta(prepared, meta, &crate::select::file_bases(&loaded.input));
+    let (rules, config, skipped) = crate::result::split_lint_rules(&lint_rules);
+    (
+        LintResult {
+            input_identity: loaded.input.identity.clone(),
+            program,
+            rules,
+            config,
+            findings: serde_json::Value::Array(findings),
+            findings_meta,
+            skipped,
+            selection: outcome,
+            fixes: None,
+            delta: None,
+            next: crate::result::next::list(crate::result::next::LINT),
+        },
+        record,
+    )
+}
+
+fn apply_lint_record(
+    session: &CompilerSession,
+    envelope: &mut Envelope<LintResult>,
+    captured: Option<(crate::record::BaselineContext, BaselineData)>,
+    options: Option<RecordOptions>,
+) {
+    let (Some(options), Some((context, data))) = (options, captured) else {
+        return;
+    };
+    let verdict = Verdict {
+        ok: envelope.ok,
+        exit: envelope.exit,
+    };
+    match session.apply_baseline_record(&context, "lint", data, verdict, &options) {
+        Ok(Some(delta)) => envelope.result.delta = Some(delta),
+        Ok(None) => {}
+        Err(message) => replace_with_usage_error(envelope, message),
     }
 }
 

@@ -33,9 +33,9 @@ result.
 | --- | --- | --- |
 | `wright compile [INPUT] [--to LOCALE]` | Parse, lower, validate, lint, emit Workshop text; warn on known client import limits | verdict, diagnostics, the written path, and the output SHA-256; the program goes to `<input stem>.ow` (or `-o PATH`; `-o -` prints only the program); `--to` emits in another Workshop client locale |
 | `wright convert [INPUT] --target opy\|ostw` | Reconstruct validated Workshop input as canonical OPY or OSTW source through a provider that negotiates `reconstruct` (the shipped OPY provider does since 0.3.19; no OSTW provider is shipped) | the reconstructed source |
-| `wright check [INPUT]` | Parse, lower, validate, and run enabled lint rules | verdict and validation/lint diagnostics |
+| `wright check [INPUT] [--baseline NAME] [--save-baseline NAME]` | Parse, lower, validate, and run enabled lint rules | verdict and validation/lint diagnostics; baseline flags store/compare diagnostics ([project records](../agent-records.md)) |
 | `wright analyze [INPUT] [--all]` | Summarize Workshop cost, ranked complexity hotspots, performance/stability risk indicators, and cross-cutting state | overview, cost, top hotspots, complexity, risks, and top variables with exact/static/heuristic evidence labels; `--all` lifts list caps |
-| `wright lint [INPUT] [--all] [--fix [--write]]` | Parse, lower, lint; report findings | finding counts by severity and actionable findings; `--all` lifts list caps; `--fix` previews each offered fix's validated diff, `--write` applies them |
+| `wright lint [INPUT] [--all] [--fix [--write]] [--baseline NAME] [--save-baseline NAME]` | Parse, lower, lint; report findings | finding counts by severity and actionable findings; `--all` lifts list caps; `--fix` previews each offered fix's validated diff, `--write` applies them; baseline flags store/compare findings ([project records](../agent-records.md)) |
 | `wright lint package <search\|install\|list\|outdated\|update\|remove>` | Discover, install, and manage GitHub lint rule packages in the Wright-owned store keyed by commit SHA (#844); takes no `INPUT` and never activates a package | per-package rows: source, status, SHA, entry directory, rule ids, and error detail ([lint configuration and findings](lint.md#lint-rule-packages-wright-lint-package-844)) |
 | `wright inspect [INPUT] [--all]` | Parse, lower, and inspect the program overview | overview, rule names, and the detail commands; `--all` lifts the rule-list cap |
 | `wright inspect rules [INPUT] [--content] [--rule RULE] [--file PATH] [--max N]` | List rules; `--content` adds each selected rule's conditions and actions as canonical call trees (ADR-0024) | the rule list, with content when requested |
@@ -481,27 +481,24 @@ Resolution never guesses.
   small project-local run cache under `.wright/` at the project root and,
   by default, report the change in element cost against the previous
   successful run of the same key (resolved input, kind, locale, profile).
-  The comparison is a convenience for people: it never changes the verdict
-  or exit code, and it is not part of the default JSON or agent result —
-  an agent requests a comparison explicitly by passing the reference as
-  inline data. `--baseline <name>` compares against a named reference
+  The comparison is a convenience: it never changes the verdict
+  or exit code and is not part of default JSON or agent results.
+  `--baseline <name>` compares against a named reference
   (an unknown name is a usage error) and `--save-baseline <name>` records
   the current run under a name. `--max-total <N>` is an explicit gate on
   `inspect cost`: exit 1 naming the overage when the element total exceeds
-  N, identical with and without a cache. `--no-cache` or a non-empty
-  `WRIGHT_NO_CACHE` disable reading and writing `.wright/`; add it to your
-  `.gitignore` — Wright does not edit it for you. A failing run never
-  replaces the previous reference, and cache failures never fail a
-  command.
+  N, identical with and without a cache. `--no-cache` or non-empty
+  `WRIGHT_NO_CACHE` disable `.wright/` reads/writes; add `.wright/` to
+  `.gitignore` yourself. A failing run never replaces the previous
+  reference, and cache failures never fail a command.
 
   Under a truthy `CI` the implicit previous-run comparison stays off, but
-  the explicit baseline flags still read and write `.wright/` so a CI
-  cache can carry it between runs (ADR-0030): `--save-baseline` records
+  the explicit baseline flags still use `.wright/` so a CI cache
+  can carry it between runs (ADR-0030): `--save-baseline` records
   the run and `--baseline` compares against it only when a usable record
-  exists. A missing cache, an unknown name, or a record that is
-  unreadable, incompatible, or keyed to a different input, kind, locale
-  or profile turns the comparison off with no error, warning or output —
-  the verdict and exit code are unchanged.
+  exists. A missing cache, unknown name, or unreadable,
+  incompatible, or differently keyed record turns the comparison off
+  silently; verdict and exit code are unchanged.
 * `inspect cost --rule <NAME>` shows where one declared rule's element cost
   goes (#724): the rule's `Costliest statements` (its direct conditions and
   actions ranked by recursive `count`) and `By node name` (each node's own

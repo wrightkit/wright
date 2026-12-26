@@ -175,6 +175,9 @@ pub struct CheckResult {
     /// reports (#792): origin, files, and declaration counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<serde_json::Value>,
+    /// The finding delta against a stored baseline when one was compared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta: Option<serde_json::Value>,
     /// The shared follow-up commands (#792).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub next: Vec<String>,
@@ -339,6 +342,9 @@ pub struct LintResult {
     /// what each offered fix validated to, and whether it applied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixes: Option<Vec<LintFixOutcome>>,
+    /// The finding delta against a stored baseline when one was compared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta: Option<serde_json::Value>,
     /// The shared follow-up commands (#792).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub next: Vec<String>,

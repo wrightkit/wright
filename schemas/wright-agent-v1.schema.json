@@ -438,9 +438,96 @@
         },
         "lint": { "$ref": "#/$defs/Verdict", "description": "The `lint` operation's verdict (`ok`/`exit`) for this session and input, including a configured `--fail-on` gate." },
         "check": { "$ref": "#/$defs/Verdict", "description": "The `check` operation's verdict (`ok`/`exit`) for this session and input." },
+        "record": { "$ref": "#/$defs/ProjectRecord", "description": "Project record summary when records exist: usable saved baselines for this input/policy and recent validated edit changes with caller intent." },
         "settings": { "type": ["array", "null"], "items": { "$ref": "#/$defs/SettingsNode" }, "description": "The program's settings block projected read-only (#836): section and member names with scalar values — `null` when the program declares no settings block." }
       },
       "additionalProperties": true
+    },
+    "Delta": {
+      "type": "object",
+      "required": ["reference", "baseline", "current", "new", "resolved", "unchanged"],
+      "properties": {
+        "reference": { "type": "string", "description": "The stored baseline compared against, spelled `baseline:<name>`." },
+        "baseline": { "$ref": "#/$defs/DeltaSummary" },
+        "current": { "$ref": "#/$defs/DeltaSummary" },
+        "new": { "type": "array", "items": { "$ref": "#/$defs/DeltaItem" }, "description": "Findings (or check diagnostics) present now beyond the baseline multiset." },
+        "resolved": { "type": "array", "items": { "$ref": "#/$defs/DeltaItem" }, "description": "Baseline entries no longer present." },
+        "unchanged": { "type": "integer", "minimum": 0 },
+        "truncated": { "$ref": "#/$defs/Truncation" }
+      },
+      "additionalProperties": false
+    },
+    "DeltaSummary": {
+      "type": "object",
+      "required": ["ok", "exit", "total", "error", "warning", "info"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "exit": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "error": { "type": "integer", "minimum": 0 },
+        "warning": { "type": "integer", "minimum": 0 },
+        "info": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "DeltaItem": {
+      "type": "object",
+      "required": ["code", "severity", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "severity": { "enum": ["error", "warning", "info"] },
+        "message": { "type": "string" },
+        "location": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "ProjectRecord": {
+      "type": "object",
+      "required": ["baselines", "changes"],
+      "properties": {
+        "baselines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "name", "verdict", "counts"],
+            "properties": {
+              "kind": { "enum": ["lint", "check"] },
+              "name": { "type": "string" },
+              "verdict": { "$ref": "#/$defs/Verdict" },
+              "counts": {
+                "type": "object",
+                "required": ["total", "error", "warning", "info"],
+                "properties": {
+                  "total": { "type": "integer", "minimum": 0 },
+                  "error": { "type": "integer", "minimum": 0 },
+                  "warning": { "type": "integer", "minimum": 0 },
+                  "info": { "type": "integer", "minimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "changes": {
+          "type": "array",
+          "description": "Recent validated edit transactions, newest first; pending entries become applied when previewed source identities match disk.",
+          "items": {
+            "type": "object",
+            "required": ["id", "status", "kind", "edits", "sources"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "status": { "enum": ["pending", "applied"] },
+              "kind": { "type": "string" },
+              "intent": { "type": "string" },
+              "edits": { "type": "integer", "minimum": 0 },
+              "sources": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "SettingsNode": {
       "type": "object",
@@ -642,6 +729,7 @@
         "exit": { "type": "integer", "minimum": 0 },
         "inputIdentity": { "type": "string" },
         "fixes": { "type": "array" },
+        "delta": { "$ref": "#/$defs/Delta", "description": "Finding delta against a stored baseline when `baseline` was compared; essential results bound `new`/`resolved` and `all` lifts the cap." },
         "counts": { "type": "object" },
         "findings": {
           "type": "array",
@@ -962,6 +1050,7 @@
       "required": ["program", "next"],
       "properties": {
         "program": { "$ref": "#/$defs/AnalyzedProgramSummary", "description": "The loaded program's summary — the same members `analyze`'s `program` reports (#792)." },
+        "delta": { "$ref": "#/$defs/Delta", "description": "Diagnostic delta against a stored baseline when `baseline` was compared; essential results bound `new`/`resolved` and `all` lifts the cap." },
         "next": { "type": "array", "items": { "type": "string" }, "description": "Shared follow-up commands rendered as `next:` records (#792); each entry is a complete `wright` command line." }
       },
       "additionalProperties": true
@@ -1127,7 +1216,9 @@
       "type": "object",
       "properties": {
         "op": { "const": "check" },
-        "all": { "type": "boolean", "default": false, "description": "Return every list item instead of the default cap; explicit filters and max still apply." }
+        "all": { "type": "boolean", "default": false, "description": "Return every list item instead of the default cap; explicit filters and max still apply." },
+        "baseline": { "type": "string", "description": "Compare this run's complete diagnostic set against the stored project baseline of this name (`.wright/records`); `result.delta` reports new, resolved, and unchanged entries." },
+        "saveBaseline": { "type": "string", "description": "Record this run's complete diagnostic set, counts, and verdict as the stored project baseline of this name." }
       },
       "required": [
         "op"
@@ -1400,7 +1491,9 @@
         "rule": { "type": "string", "description": "Selection (#531): only findings produced by this lint rule id (the finding `code`). An unregistered id is refused `invalid-selection`." },
         "file": { "type": "string", "description": "Selection (#531): only findings located in this source file; any spelling that resolves to the same file selects it. A spelling naming no loaded source file is refused `invalid-selection` (ADR-0035)." },
         "max": { "type": "integer", "minimum": 0 },
-        "all": { "type": "boolean", "default": false, "description": "Return every list item instead of the default cap; explicit filters and max still apply." }
+        "all": { "type": "boolean", "default": false, "description": "Return every list item instead of the default cap; explicit filters and max still apply." },
+        "baseline": { "type": "string", "description": "Compare this run's complete finding set against the stored project baseline of this name (`.wright/records`); `result.delta` reports new, resolved, and unchanged entries." },
+        "saveBaseline": { "type": "string", "description": "Record this run's complete finding set, counts, and verdict as the stored project baseline of this name." }
       },
       "required": [
         "op"
@@ -1449,7 +1542,8 @@
       "properties": {
         "op": { "const": "validateEditTransaction" },
         "sources": { "anyOf": [{ "$ref": "#/$defs/Sources" }, { "type": "null" }], "description": "Optional current texts for the edited sources; omitted or null reads the named files from disk (#472)." },
-        "transaction": { "$ref": "#/$defs/EditTransaction" }
+        "transaction": { "$ref": "#/$defs/EditTransaction" },
+        "intent": { "type": "string", "description": "One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk." }
       },
       "required": ["op", "transaction"],
       "additionalProperties": false
@@ -1462,7 +1556,8 @@
         "documents": { "anyOf": [{ "$ref": "#/$defs/DocumentSet" }, { "type": "null" }], "description": "Optional: the caller-owned document set — every `edits[].source` must be a key, and errors in any supplied document block the post-edit check. Omitted or null: the session's loaded project supplies the set — every member read from disk at version 0, keyed by `file://` URI." },
         "transaction": { "$ref": "#/$defs/EditTransaction" },
         "sources": { "anyOf": [{ "$ref": "#/$defs/Sources" }, { "type": "null" }], "description": "Optional URI → current text covering every `edits[].source` (omitted or null defaults to each document's text); each edit's `source_identity` verifies against it." },
-        "project_root": { "type": ["string", "null"], "description": "Optional project root the provider resolves the project from." }
+        "project_root": { "type": ["string", "null"], "description": "Optional project root the provider resolves the project from." },
+        "intent": { "type": "string", "description": "One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk." }
       },
       "required": ["op", "language_id", "transaction"],
       "additionalProperties": false
@@ -1479,7 +1574,8 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/StatementEdit" },
           "description": "The statement edits. Every `rule`+`list`+`index` address names a position in the program before any edit in this request applies; two edits at the same address refuse `edit-duplicate-address`. An edit whose result leaves a rule's `actions` block structure unbalanced — an opener without its `end`, an `end` without an open block, or an `else`/`elseIf` outside an open `if` — refuses `unbalanced-block`."
-        }
+        },
+        "intent": { "type": "string", "description": "One-sentence caller intent recorded with a successful validation; the project record marks it applied once the previewed source identities match disk." }
       },
       "required": ["op", "inputIdentity", "edits"],
       "additionalProperties": false

@@ -10,6 +10,14 @@ use wright_driver::{
     CompilerSession, Diagnostic, InputSpec, Origin, SessionConfig, SourceBackend, SourceKind, Stage,
 };
 
+fn check_request() -> ToolRequest {
+    ToolRequest::Check {
+        all: true,
+        baseline: None,
+        save_baseline: None,
+    }
+}
+
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -92,7 +100,6 @@ impl SourceProvider for RecordingProvider {
         Ok(self.compilation.take().expect("provider result"))
     }
 }
-
 #[test]
 fn provider_backend_passes_only_the_selected_entry_and_uses_canonical_workshop_handoff() {
     let (dir, entry) = temp_entry();
@@ -143,7 +150,6 @@ fn provider_backend_passes_only_the_selected_entry_and_uses_canonical_workshop_h
     assert_eq!(*operations.lock().expect("operation lock"), vec!["compile"]);
     cleanup(dir);
 }
-
 #[test]
 fn provider_backend_delegates_directory_discovery_to_the_source_owner() {
     let (dir, _) = temp_entry();
@@ -182,7 +188,6 @@ fn provider_backend_delegates_directory_discovery_to_the_source_owner() {
     assert_eq!(selected.entry, dir);
     cleanup(selected.entry);
 }
-
 #[test]
 fn directory_provider_compile_uses_the_owner_source_identity() {
     let (dir, _) = temp_entry();
@@ -219,7 +224,6 @@ fn directory_provider_compile_uses_the_owner_source_identity() {
     );
     cleanup(dir);
 }
-
 #[test]
 fn provider_backend_check_falls_back_to_the_check_operation_on_a_check_only_provider() {
     let (dir, entry) = temp_entry();
@@ -256,7 +260,6 @@ fn provider_backend_check_falls_back_to_the_check_operation_on_a_check_only_prov
     );
     cleanup(dir);
 }
-
 #[test]
 fn provider_backend_serves_compile_from_the_check_established_snapshot() {
     let (dir, entry) = temp_entry();
@@ -283,7 +286,6 @@ fn provider_backend_serves_compile_from_the_check_established_snapshot() {
     assert_eq!(*operations.lock().expect("operation lock"), vec!["compile"]);
     cleanup(dir);
 }
-
 #[test]
 fn provider_backend_lint_and_analyze_use_the_canonical_artifact_without_opy_spans() {
     let (dir, entry) = temp_entry();
@@ -794,10 +796,8 @@ fn shape_mismatch_falls_back_to_unmapped_findings_with_a_diagnostic() {
     cleanup(dir);
 }
 
-/// Set `WRIGHT_BASTION_MAIN` to `src/main.opy` of OWBastion/Bastion at revision
-/// c010e1a2d468ec7140f474e334067e5ab8d02d89 and `WRIGHT_OPY_PROVIDER` to an
-/// `opy-provider` that emits `workshop-rs/mapped-text-v1` to run the pinned
-/// real-project attribution check.
+/// Needs WRIGHT_BASTION_MAIN (OWBastion/Bastion src/main.opy) and
+/// WRIGHT_OPY_PROVIDER for the pinned real-project attribution check.
 #[test]
 fn pinned_bastion_findings_resolve_to_authored_opy_locations() {
     let (Ok(main), Ok(provider)) = (
@@ -1107,7 +1107,7 @@ fn service_check_and_compile_run_without_a_prewarmed_snapshot() {
     assert!(service.loaded().is_none());
     assert_eq!(service.reload_count(), 0);
 
-    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check { all: true }) else {
+    let ToolResponse::Ok { result } = service.handle(&check_request()) else {
         panic!("check must return the workflow envelope")
     };
     assert_eq!(result["command"], "check");
@@ -1200,7 +1200,7 @@ fn service_compile_establishes_the_snapshot_and_recovers_after_reload() {
     assert_eq!(*operations.lock().expect("ops"), vec!["compile"]);
 
     std::fs::write(&entry, "// edited project source").expect("edit entry");
-    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check { all: true }) else {
+    let ToolResponse::Ok { result } = service.handle(&check_request()) else {
         panic!("check must return the workflow envelope")
     };
     assert_eq!(result["ok"], true, "{result}");

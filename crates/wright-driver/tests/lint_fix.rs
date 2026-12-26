@@ -92,6 +92,8 @@ fn lint_findings_carry_fix_transactions_on_session_and_service() {
     let lint = match service.handle(&ToolRequest::Lint {
         selection: FindingSelection::default(),
         all: true,
+        baseline: None,
+        save_baseline: None,
     }) {
         ToolResponse::Ok { result } => result,
         ToolResponse::Error { error } => panic!("lint op: {error:?}"),

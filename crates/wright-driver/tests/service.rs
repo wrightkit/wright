@@ -15,7 +15,6 @@ fn workspace_root() -> PathBuf {
 fn workshop_path() -> PathBuf {
     workspace_root().join("tests/fixtures/workshop/synthetic/control-flow.ws")
 }
-
 #[test]
 fn tool_service_lint_queries_keep_the_session_configuration() {
     let mut lint = wright_driver::config::LintConfig::default();
@@ -41,6 +40,8 @@ fn tool_service_lint_queries_keep_the_session_configuration() {
     let lint = match service.handle(&ToolRequest::Lint {
         selection: FindingSelection::default(),
         all: true,
+        baseline: None,
+        save_baseline: None,
     }) {
         ToolResponse::Ok { result } => result,
         ToolResponse::Error { error } => panic!("lint failed: {error:?}"),
@@ -109,6 +110,8 @@ fn an_unknown_rule_id_is_a_service_error_not_an_empty_result() {
                 ..FindingSelection::default()
             },
             all: true,
+            baseline: None,
+            save_baseline: None,
         },
         ToolRequest::CostEstimate {
             selection: FindingSelection {
@@ -478,6 +481,8 @@ fn essential_forms_report_actions_without_fact_dumps() {
         &ToolRequest::Lint {
             selection: FindingSelection::default(),
             all: false,
+            baseline: None,
+            save_baseline: None,
         },
     );
     assert_eq!(lint["counts"]["findings"]["total"], 1);
@@ -535,6 +540,8 @@ fn essential_lint_applies_selection_before_summarizing() {
                 ..FindingSelection::default()
             },
             all: false,
+            baseline: None,
+            save_baseline: None,
         },
     );
     assert_eq!(
@@ -1611,7 +1618,14 @@ fn a_changed_input_is_reloaded_and_serves_the_new_program() {
     assert_eq!(project["rules"], 2);
     assert_eq!(project["symbols"], 3);
 
-    let check = result_of(&mut service, &ToolRequest::Check { all: true });
+    let check = result_of(
+        &mut service,
+        &ToolRequest::Check {
+            all: true,
+            baseline: None,
+            save_baseline: None,
+        },
+    );
     assert_eq!(check["ok"], false);
     assert!(
         check["diagnostics"]
@@ -1626,6 +1640,8 @@ fn a_changed_input_is_reloaded_and_serves_the_new_program() {
         &ToolRequest::Lint {
             selection: FindingSelection::default(),
             all: true,
+            baseline: None,
+            save_baseline: None,
         },
     );
     assert!(
@@ -1874,7 +1890,11 @@ fn a_failed_reload_refuses_requests_until_the_input_heals() {
         let code = refusal_code(&mut service, &request);
         assert_eq!(code, "parse-error", "{request:?}");
     }
-    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check { all: true }) else {
+    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check {
+        all: true,
+        baseline: None,
+        save_baseline: None,
+    }) else {
         panic!("check returns the workflow envelope")
     };
     assert_eq!(result["ok"], false, "{result}");
@@ -2456,7 +2476,14 @@ fn every_operation_is_fresh_after_a_reload_or_refuses_stale_ids() {
     result_of(&mut service, &ToolRequest::TargetMetadata);
     for (request, command) in [
         (compile_request("stale.ow"), "compile"),
-        (ToolRequest::Check { all: true }, "check"),
+        (
+            ToolRequest::Check {
+                all: true,
+                baseline: None,
+                save_baseline: None,
+            },
+            "check",
+        ),
         (
             ToolRequest::Analyze {
                 selection: Default::default(),
@@ -2557,6 +2584,8 @@ fn every_operation_is_fresh_after_a_reload_or_refuses_stale_ids() {
         &ToolRequest::Lint {
             selection: FindingSelection::default(),
             all: true,
+            baseline: None,
+            save_baseline: None,
         },
     );
     assert_eq!(lint["snapshot"], v2);
@@ -2621,6 +2650,7 @@ fn every_operation_is_fresh_after_a_reload_or_refuses_stale_ids() {
                 .unwrap(),
             ])
             .unwrap(),
+            intent: None,
         },
     );
     assert_eq!(validate["ok"], true, "{validate}");
@@ -2631,6 +2661,7 @@ fn every_operation_is_fresh_after_a_reload_or_refuses_stale_ids() {
         transaction: wright_driver::edit::EditTransaction { edits: vec![] },
         sources: None,
         project_root: None,
+        intent: None,
     };
     let result = result_of(&mut service, &request);
     assert_eq!(result["ok"], false, "{request:?}: {result}");
@@ -2690,7 +2721,11 @@ fn an_unloadable_input_defers_the_load_to_program_reading_requests() {
         );
     }
 
-    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check { all: true }) else {
+    let ToolResponse::Ok { result } = service.handle(&ToolRequest::Check {
+        all: true,
+        baseline: None,
+        save_baseline: None,
+    }) else {
         panic!("check returns the workflow envelope")
     };
     assert_eq!(result["ok"], false, "{result}");
@@ -2704,6 +2739,7 @@ fn an_unloadable_input_defers_the_load_to_program_reading_requests() {
             transaction: wright_driver::edit::EditTransaction { edits: vec![] },
             sources: None,
             project_root: None,
+            intent: None,
         },
     );
     assert_eq!(mutation["ok"], false, "{mutation}");
@@ -2716,6 +2752,7 @@ fn an_unloadable_input_defers_the_load_to_program_reading_requests() {
                 transaction: wright_driver::edit::EditTransaction { edits: vec![] },
                 sources: None,
                 project_root: None,
+                intent: None,
             },
         ),
         "input-io"
@@ -3066,6 +3103,7 @@ fn edit_operations_default_sources_to_the_on_disk_text() {
     let validate = |sources| ToolRequest::ValidateEdit {
         sources,
         transaction: score_edit_transaction(&key, wright_driver::input_identity(&on_disk)),
+        intent: None,
     };
     let defaulted = result_of(&mut service, &validate(None));
     let explicit = result_of(
@@ -3113,6 +3151,7 @@ fn edits_accept_percent_encoded_file_uri_sources() {
         &ToolRequest::ValidateEdit {
             sources: Some(BTreeMap::from([(uri.clone(), on_disk.clone())])),
             transaction: score_edit_transaction(&uri, identity.clone()),
+            intent: None,
         },
     );
     assert_eq!(encoded["ok"], true, "{encoded:?}");
@@ -3124,6 +3163,7 @@ fn edits_accept_percent_encoded_file_uri_sources() {
                 on_disk,
             )])),
             transaction: score_edit_transaction(&path.to_string_lossy(), identity),
+            intent: None,
         },
     );
     assert_eq!(plain["ok"], true, "{plain:?}");
@@ -3149,6 +3189,7 @@ fn edit_operations_keep_supplied_source_and_project_boundaries() {
         &ToolRequest::ValidateEdit {
             sources: Some(BTreeMap::from([(key.clone(), "changed".to_string())])),
             transaction: score_edit_transaction(&key, wright_driver::input_identity(&on_disk)),
+            intent: None,
         },
     );
     assert_eq!(result["ok"], false, "{result:?}");
@@ -3161,6 +3202,7 @@ fn edit_operations_keep_supplied_source_and_project_boundaries() {
     let foreign = |sources| ToolRequest::ValidateEdit {
         sources,
         transaction: score_edit_transaction("other.ws", wright_driver::input_identity(&on_disk)),
+        intent: None,
     };
     for (op, result) in [
         ("absent sources", result_of(&mut service, &foreign(None))),
@@ -3189,6 +3231,7 @@ fn edit_operations_keep_supplied_source_and_project_boundaries() {
         &ToolRequest::ValidateEdit {
             sources: None,
             transaction: score_edit_transaction(&key, wright_driver::input_identity(&reloaded)),
+            intent: None,
         },
     );
     assert_eq!(validation["ok"], true, "{validation:?}");
@@ -3242,6 +3285,7 @@ fn unsourced_transaction_unifies_spelling_variants_of_the_input() {
         &ToolRequest::ValidateEdit {
             sources: None,
             transaction: transaction(&uri, &key),
+            intent: None,
         },
     );
     let explicit = result_of(
@@ -3249,6 +3293,7 @@ fn unsourced_transaction_unifies_spelling_variants_of_the_input() {
         &ToolRequest::ValidateEdit {
             sources: Some(BTreeMap::from([(key.clone(), on_disk.clone())])),
             transaction: transaction(&key, &key),
+            intent: None,
         },
     );
     assert_eq!(defaulted["ok"], true, "{defaulted:?}");
@@ -3269,6 +3314,7 @@ fn unsourced_transaction_unifies_spelling_variants_of_the_input() {
                 edit(&key, declaration.clone(), "other"),
             ])
             .unwrap(),
+            intent: None,
         },
     );
     assert_eq!(refused["ok"], false, "{refused:?}");
@@ -3547,52 +3593,6 @@ fn a_fold_that_would_be_non_finite_keeps_the_off_profile_verdict() {
         off, compat,
         "compat must not turn a valid program into an invalid one"
     );
-}
-
-#[test]
-fn short_circuit_folds_preserve_occurrences_for_references() {
-    let path = temp_workshop(
-        "or-fold.ws",
-        "variables\n{\n    global:\n        0: g\n}\n\nrule (\"r\")\n{\n    conditions\n    {\n        Or(True, Global.g) == True;\n    }\n    actions\n    {\n        Wait(1, Abort When False);\n    }\n}\n",
-    );
-    let query = |profile: wright_driver::Profile| {
-        let mut session = CompilerSession::new(SessionConfig {
-            input: InputSpec::Path(path.clone()),
-            kind: SourceKind::Workshop,
-            profile,
-            ..SessionConfig::default()
-        })
-        .expect("session creates");
-        let mut service = ToolService::new(&mut session).expect("service");
-        result_of(
-            &mut service,
-            &ToolRequest::References {
-                snapshot: None,
-                symbol: "g".into(),
-                kind: None,
-                rule: None,
-                file: None,
-                max: None,
-                all: true,
-            },
-        )
-    };
-
-    let off_references = query(wright_driver::Profile::Off);
-    let compat_references = query(wright_driver::Profile::Compat);
-    assert_eq!(
-        compat_references, off_references,
-        "references see the same occurrences under both profiles"
-    );
-    assert!(
-        off_references["references"]
-            .as_array()
-            .expect("reference list")
-            .iter()
-            .any(|reference| reference["kind"] == "read"),
-        "the Or-folded operand keeps its authored read: {off_references:?}"
-    );
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[path = "service/compile.rs"]

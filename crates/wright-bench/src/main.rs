@@ -303,6 +303,8 @@ fn semantic_query_trial(
             ToolRequest::Lint {
                 selection: FindingSelection::default(),
                 all: true,
+                baseline: None,
+                save_baseline: None,
             },
             ToolRequest::LintRules,
         ];
