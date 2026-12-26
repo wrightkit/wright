@@ -7,7 +7,8 @@ use workshop_rs::catalog::{Catalog, Kind};
 use workshop_rs::source::{FileId, Position, SourceDocument, Span};
 use workshop_rs::{Action, Event, ModifyOp, Program, Rule, Value};
 
-use super::cfg::{is_wait, matching_end};
+use super::cfg::{is_wait, loop_body, matching_end};
+use super::local_value::local_value_storage_findings;
 use super::symbols::{ActionId, RuleId, ValueId, ValueIds, value_identity_map};
 use super::traversal::{
     dead_actions, live_actions, opens_block, subroutine_callee, unwrapped, value_children,
@@ -15,7 +16,8 @@ use super::traversal::{
 };
 use crate::analysis::{Boundedness, EvidenceClass, Severity};
 use crate::registry::{
-    DUPLICATE_CONDITION, LintConfig, ONGOING_CONDITION_HOT_PATH, REPEATED_VALUE, WHILE_WITHOUT_WAIT,
+    DUPLICATE_CONDITION, LOCAL_VALUE_STORED, LintConfig, ONGOING_CONDITION_HOT_PATH,
+    REPEATED_VALUE, WHILE_WITHOUT_WAIT,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +149,11 @@ pub(crate) fn analyze_with_value_ids(
                 ));
             }
         }
+        if config.is_enabled(LOCAL_VALUE_STORED.id) {
+            findings.extend(local_value_storage_findings(
+                program, rule_id, rule, &dead, value_ids,
+            ));
+        }
         if config.is_enabled(DUPLICATE_CONDITION.id) {
             findings.extend(duplicate_condition_findings(
                 program, rule_id, rule, &dead, value_ids,
@@ -159,21 +166,6 @@ pub(crate) fn analyze_with_value_ids(
         }
     }
     findings
-}
-
-fn loop_body(rule: &Rule, action: usize) -> Option<(usize, usize)> {
-    if !matches!(
-        rule.actions.get(action),
-        Some(
-            Action::While { .. }
-                | Action::ForGlobalVariable { .. }
-                | Action::ForPlayerVariable { .. }
-        )
-    ) {
-        return None;
-    }
-    let end = matching_end(&rule.actions, action)?;
-    Some((action + 1, end))
 }
 
 fn condition_value_or_ancestor_span(
