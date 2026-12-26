@@ -126,7 +126,7 @@ pub(crate) fn local_value_storage_findings(
                     code: LOCAL_VALUE_STORED.id.into(),
                     severity: LOCAL_VALUE_STORED.default_severity,
                     message: format!(
-                        "`{name}` is a local value and cannot be stored in {}; the client rejects the build with \"local values can only be used for visual effects or HUD actions\" (70076)",
+                        "`{name}` is a local value and cannot be stored in {}; the client rejects the build with \"local values can only be used for visual effects or HUD actions\"",
                         stored.target
                     ),
                     span,
