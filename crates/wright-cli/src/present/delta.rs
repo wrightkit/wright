@@ -5,9 +5,10 @@
 use serde_json::Value;
 use wright_driver::Severity;
 use wright_driver::essential::DEFAULT_ITEMS;
+use wright_driver::result::Envelope;
 
 use super::terminal::{heading, line, note, plural};
-use super::{RenderContext, severity_label};
+use super::{RenderContext, ResultPresentation, severity_label};
 
 struct View<'a> {
     reference: &'a str,
@@ -129,6 +130,20 @@ fn item_record(kind: &str, item: &Value) -> String {
     format!("delta-{kind}: {}", items.join(" "))
 }
 
+/// Line records for a result envelope, whether the command passed or failed.
+pub(crate) fn plain<T: serde::Serialize + ResultPresentation>(
+    envelope: &Envelope<T>,
+    ctx: &RenderContext<'_>,
+    out: &mut Vec<String>,
+) {
+    plain_records(
+        envelope.result.baseline_delta(),
+        &envelope.command,
+        ctx.presentation.all,
+        out,
+    );
+}
+
 /// Line records for the plain renderer: a `delta:` summary followed by capped
 /// `delta-new:` / `delta-resolved:` items and a `truncated:` record when the
 /// bound withheld items.
@@ -239,9 +254,12 @@ pub(crate) fn summary_markdown(delta: &Value, command: &str, all: bool) -> Strin
     let (singular, plural_noun) = noun(command);
     let baseline_total = count(view.baseline, "total");
     let current_total = count(view.current, "total");
+    let name = view
+        .reference
+        .strip_prefix("baseline:")
+        .unwrap_or(view.reference);
     let mut out = format!(
-        "**Baseline {}**: {baseline_total} → {current_total} {plural_noun} (errors {}→{}, warnings {}→{}, info {}→{}), exit {} → {}; {} new, {} resolved, {} unchanged\n\n",
-        view.reference,
+        "**Baseline {name}**: {baseline_total} → {current_total} {plural_noun} (errors {}→{}, warnings {}→{}, info {}→{}), exit {} → {}; {} new, {} resolved, {} unchanged\n\n",
         count(view.baseline, "error"),
         count(view.current, "error"),
         count(view.baseline, "warning"),

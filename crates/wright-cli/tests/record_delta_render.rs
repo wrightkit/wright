@@ -202,7 +202,7 @@ fn plain_terminal_and_github_summary_render_the_baseline_delta() {
     let markdown = std::fs::read_to_string(&summary).unwrap();
     assert!(
         markdown.contains(
-            "**Baseline baseline:v1**: 2 → 1 findings (errors 0→0, warnings 2→1, info 0→0), \
+            "**Baseline v1**: 2 → 1 findings (errors 0→0, warnings 2→1, info 0→0), \
              exit 0 → 0; 1 new, 2 resolved, 0 unchanged"
         ),
         "{markdown}"
@@ -369,5 +369,205 @@ fn delta_lists_are_capped_by_default_and_lifted_by_all_in_every_surface() {
         "{markdown}"
     );
     assert!(!markdown.contains("more in the full report"), "{markdown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const CHECK_TWO_ERRORS: &str = r#"rule ("x") {
+    event {
+        Ongoing - Global;
+    }
+    actions {
+        Set Global Variable(A, FutureValueThing(2));
+        Set Global Variable(B, AnotherThing(3));
+    }
+}
+"#;
+
+const CHECK_ONE_ERROR: &str = r#"rule ("x") {
+    event {
+        Ongoing - Global;
+    }
+    actions {
+        Set Global Variable(A, FutureValueThing(2));
+    }
+}
+"#;
+
+const CHECK_CLEAN: &str = r#"rule ("clean") {
+    event {
+        Ongoing - Global;
+    }
+    actions {
+        Wait(0.016);
+    }
+}
+"#;
+
+#[test]
+fn failing_check_renders_the_baseline_delta_on_every_surface() {
+    let dir = temp_dir("check-fail");
+    let path = dir.join("p.ws");
+    let input = path.to_str().unwrap();
+
+    std::fs::write(&path, CHECK_TWO_ERRORS).unwrap();
+    let save = run(
+        &["check", input, "-f", "json", "--save-baseline", "two"],
+        &[],
+    );
+    assert_eq!(save.status.code(), Some(1), "{}", stdout(&save));
+
+    std::fs::write(&path, CHECK_ONE_ERROR).unwrap();
+    let compare = run(&["check", input, "-f", "json", "--baseline", "two"], &[]);
+    assert_eq!(compare.status.code(), Some(1));
+    let value: serde_json::Value = serde_json::from_slice(&compare.stdout).unwrap();
+    let delta = &value["result"]["delta"];
+    assert_eq!(delta["reference"], "baseline:two");
+    assert_eq!(delta["new"], serde_json::json!([]));
+    let resolved = delta["resolved"].as_array().unwrap();
+    assert_eq!(resolved.len(), 1, "{value}");
+    assert_eq!(resolved[0]["severity"], "error");
+    assert_eq!(
+        resolved[0]["code"], "workshop.unknown-value.anotherthing",
+        "{value}"
+    );
+
+    let bare = run(&["check", input, "--renderer", "plain"], &[]);
+    let plain = run(
+        &["check", input, "--baseline", "two", "--renderer", "plain"],
+        &[],
+    );
+    assert_eq!(plain.status.code(), Some(1));
+    assert_eq!(plain.status.code(), bare.status.code());
+    let text = stdout(&plain);
+    assert!(
+        text.contains(
+            "delta: reference=baseline:two baselineOk=false baselineExit=1 \
+             baselineTotal=2 baselineError=2 baselineWarning=0 baselineInfo=0 \
+             currentOk=false currentExit=1 currentTotal=1 currentError=1 \
+             currentWarning=0 currentInfo=0 new=0 resolved=1 unchanged=1"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("delta-resolved: error workshop.unknown-value.anotherthing"),
+        "{text}"
+    );
+    assert!(!text.contains("delta-new:"), "{text}");
+
+    let terminal = run(
+        &[
+            "check",
+            input,
+            "--baseline",
+            "two",
+            "--renderer",
+            "terminal",
+            "--color",
+            "never",
+        ],
+        &[("COLUMNS", "100")],
+    );
+    assert_eq!(terminal.status.code(), Some(1));
+    let text = stdout(&terminal);
+    assert!(text.contains("Baseline comparison"), "{text}");
+    assert!(
+        text.contains("baseline:two · 0 new, 1 resolved, 1 unchanged"),
+        "{text}"
+    );
+    assert!(
+        text.contains("baseline: 2 diagnostics (2 errors, 0 warnings, 0 info) · failed, exit 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("current: 1 diagnostic (1 error, 0 warnings, 0 info) · failed, exit 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("error[workshop.unknown-value.anotherthing]"),
+        "{text}"
+    );
+
+    let summary = dir.join("summary.md");
+    let github = run(
+        &["check", input, "--baseline", "two"],
+        &[
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(github.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&github.stderr);
+    assert!(
+        stderr.contains("delta: reference=baseline:two"),
+        "the log group carries the plain records: {stderr}"
+    );
+    assert!(
+        stderr.contains("delta-resolved: error workshop.unknown-value.anotherthing"),
+        "{stderr}"
+    );
+    let markdown = std::fs::read_to_string(&summary).unwrap();
+    assert!(
+        markdown.contains(
+            "**Baseline two**: 2 → 1 diagnostics (errors 2→1, warnings 0→0, info 0→0), \
+             exit 1 → 1; 0 new, 1 resolved, 1 unchanged"
+        ),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("- `resolved` `error` `workshop.unknown-value.anotherthing`"),
+        "{markdown}"
+    );
+
+    // A baseline saved clean reports the error as new on the failing run.
+    std::fs::write(&path, CHECK_CLEAN).unwrap();
+    let clean = run(
+        &["check", input, "-f", "json", "--save-baseline", "clean"],
+        &[],
+    );
+    assert_eq!(clean.status.code(), Some(0), "{}", stdout(&clean));
+    std::fs::write(&path, CHECK_ONE_ERROR).unwrap();
+    let compare = run(&["check", input, "-f", "json", "--baseline", "clean"], &[]);
+    assert_eq!(compare.status.code(), Some(1));
+    let value: serde_json::Value = serde_json::from_slice(&compare.stdout).unwrap();
+    let delta = &value["result"]["delta"];
+    assert_eq!(delta["resolved"], serde_json::json!([]));
+    let new = delta["new"].as_array().unwrap();
+    assert_eq!(new.len(), 1, "{value}");
+    assert_eq!(new[0]["code"], "workshop.unknown-value.futurevaluething");
+    let plain = run(
+        &["check", input, "--baseline", "clean", "--renderer", "plain"],
+        &[],
+    );
+    assert_eq!(plain.status.code(), Some(1));
+    let text = stdout(&plain);
+    assert!(
+        text.contains("delta-new: error workshop.unknown-value.futurevaluething"),
+        "{text}"
+    );
+    assert!(!text.contains("delta-resolved:"), "{text}");
+    let terminal = run(
+        &[
+            "check",
+            input,
+            "--baseline",
+            "clean",
+            "--renderer",
+            "terminal",
+            "--color",
+            "never",
+        ],
+        &[("COLUMNS", "100")],
+    );
+    assert_eq!(terminal.status.code(), Some(1));
+    let text = stdout(&terminal);
+    assert!(text.contains("Baseline comparison"), "{text}");
+    assert!(
+        text.contains("baseline:clean · 1 new, 0 resolved, 0 unchanged"),
+        "{text}"
+    );
+    assert!(
+        text.contains("error[workshop.unknown-value.futurevaluething]"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

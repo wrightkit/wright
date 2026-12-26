@@ -55,8 +55,9 @@ When a usable baseline is compared, `result.delta` is:
   renderers present the same reference, baseline/current counts, and capped
   items: plain emits `delta:`/`delta-new:`/`delta-resolved:` records, terminal
   emits a `Baseline comparison` section, and the GitHub Actions summary adds a
-  `**Baseline <reference>**` line with leading items. JSON carries the same
-  facts in `result.delta`; text never changes the verdict or exit code.
+  `**Baseline <name>**` line (the bare baseline name) with leading items.
+  JSON carries the same facts in `result.delta`; text never changes the
+  verdict or exit code.
 - `delta` is an additive result member; default results without baseline
   controls are unchanged.
 

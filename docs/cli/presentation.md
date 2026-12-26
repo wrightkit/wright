@@ -196,9 +196,10 @@ budget never drops information silently:
   `GITHUB_STEP_SUMMARY`: `## Wright \`<command> <input>\` — **STATUS**
   (exit N)`, the headline metadata, the leading annotated items (linked to
   `GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`/`GITHUB_SHA` blob URLs when the
-  runner exports them, a code span otherwise), a `**Baseline <reference>**`
-  summary with baseline/current counts and leading `new`/`resolved` items
-  when one ran, and the full record report in a collapsed `<details>` block
+  runner exports them, a code span otherwise), a `**Baseline <name>**`
+  summary (the bare baseline name, without the `baseline:` prefix) with
+  baseline/current counts and leading `new`/`resolved` items when one ran,
+  and the full record report in a collapsed `<details>` block
   bounded under the platform's 1 MiB limit. Without the env var the
   renderer falls back to a one-line `::notice`.
 

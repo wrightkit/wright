@@ -64,14 +64,10 @@ pub(crate) fn render_lines<T: serde::Serialize + ResultPresentation + PlainRepor
             }
             out.push(format!("summary: {}", fields.join(" ")));
         }
+        crate::present::delta::plain(envelope, ctx, &mut out);
     } else {
         envelope.result.plain_report(envelope, ctx, &mut out);
-        crate::present::delta::plain_records(
-            envelope.result.baseline_delta(),
-            &envelope.command,
-            ctx.presentation.all,
-            &mut out,
-        );
+        crate::present::delta::plain(envelope, ctx, &mut out);
         records::comparison_records(envelope.comparison.as_ref(), &mut out);
     }
     diagnostic_records(

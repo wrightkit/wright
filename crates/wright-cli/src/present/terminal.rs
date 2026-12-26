@@ -8,7 +8,7 @@ use wright_driver::result::{
 
 use super::{
     DETAIL_COMMANDS, Presentation, RenderContext, ResultPresentation, array_len, block_flags,
-    call_fan_counts, cfg_block_stats, cfg_edge_count, count, diagnostic_counts, diagnostic_files,
+    call_fan_counts, cfg_block_stats, cfg_edge_count, count, diagnostic_counts,
     diagnostics_on_stdout, dim, display_location_path, edge_caller, finding_head,
     finding_location_line, finding_location_span, finding_section, fix_status_counts,
     fix_status_parts, is_real_source_path, lint_finding_failure, lint_footer, location_suffix,
@@ -19,6 +19,7 @@ use super::{
 };
 
 mod comparison;
+mod footer;
 
 fn tag_word<T: serde::Serialize + ResultPresentation>(envelope: &Envelope<T>) -> String {
     if envelope.gated {
@@ -164,11 +165,16 @@ pub(crate) fn render<T: serde::Serialize + ResultPresentation + TerminalReport>(
     if envelope.ok || envelope.gated || lint_finding_failure(envelope) {
         envelope.result.body(ctx);
         comparison::render(ctx, envelope.comparison.as_ref());
-    } else if envelope.diagnostics.is_empty() {
-        dprint(&format!("{}: failed", envelope.command), to_stdout);
+    } else {
+        if envelope.diagnostics.is_empty() {
+            dprint(&format!("{}: failed", envelope.command), to_stdout);
+        }
+        if let Some(delta) = envelope.result.baseline_delta() {
+            super::delta::render_terminal(ctx, &envelope.command, Some(delta));
+        }
     }
     if envelope.command == "check" {
-        check_footer(ctx, envelope);
+        footer::check_footer(ctx, envelope);
     }
 }
 
@@ -207,23 +213,6 @@ fn severity_counts(counts: [usize; 3], noun: &str) -> String {
         plural(0, noun, &format!("{noun}s"))
     } else {
         parts.join(", ")
-    }
-}
-
-fn check_footer<T: serde::Serialize + ResultPresentation>(
-    ctx: &RenderContext<'_>,
-    envelope: &Envelope<T>,
-) {
-    let files = diagnostic_files(&envelope.diagnostics);
-    let mut parts = Vec::new();
-    if !files.is_empty() {
-        parts.push(plural(files.len(), "file affected", "files affected"));
-    }
-    if ctx.presentation.interactive {
-        parts.push(format!("{} ms", ctx.elapsed.as_millis()));
-    }
-    if !parts.is_empty() {
-        note(ctx, 1, &parts.join(" · "));
     }
 }
 
