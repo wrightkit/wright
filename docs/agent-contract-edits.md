@@ -53,3 +53,11 @@ addressing, freshness, the assembled transaction, and its validation.
   `providerValidateEdit`, and kinds without a shipped provider keep their
   `source-provider-unavailable` refusal — both reported inside the result
   payload like a `validateEditTransaction` refusal.
+
+## Recorded edit intents
+
+`validateEditTransaction`, `providerValidateEdit`, and `editStatements` accept
+an optional `intent` sentence. A successful validation carrying a non-empty `intent` and previews is
+appended to the project change record as `pending`; once the previewed source
+identities match disk it becomes `applied` and appears in `project.record`.
+Failed validations record nothing. See [project records](agent-records.md).

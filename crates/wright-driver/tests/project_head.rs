@@ -38,9 +38,18 @@ fn project_and_verdicts(
         &ToolRequest::Lint {
             selection: FindingSelection::default(),
             all: true,
+            baseline: None,
+            save_baseline: None,
         },
     );
-    let check = result_of(&mut service, &ToolRequest::Check { all: true });
+    let check = result_of(
+        &mut service,
+        &ToolRequest::Check {
+            all: true,
+            baseline: None,
+            save_baseline: None,
+        },
+    );
     let counts = &lint["counts"]["findings"];
     assert_eq!(
         project["findings"], counts["total"],

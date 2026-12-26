@@ -13,7 +13,7 @@ mod stored;
 
 const SKILL_NAME: &str = "wright";
 const INSTALLED_BY: &str = "wright agent install";
-const UPSTREAM: &str = "wrightkit/skills@cdd694f";
+const UPSTREAM: &str = "wrightkit/skills@266a44b";
 const DEFAULT_DEST: &str = ".agents/skills";
 
 pub(crate) const CODEX_HOOK_ACTIVATION: &str = "  1. trust this project in Codex

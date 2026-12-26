@@ -61,7 +61,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &[],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "The loaded canonical program summary: origin, `sourceFiles` (the loaded source paths, entry file first), file count, and counts of variables, subroutines, rules, symbols, and findings under the session's effective lint policy. `findingCounts` splits those findings by severity, and `lint` and `check` carry the `ok`/`exit` verdicts those operations report for this session. Its `snapshot` scopes the numeric ids the program reports.",
+        description: "The loaded canonical program summary: origin, `sourceFiles` (the loaded source paths, entry file first), file count, and counts of variables, subroutines, rules, symbols, and findings under the session's effective lint policy. `findingCounts` splits those findings by severity, `lint` and `check` carry their `ok`/`exit` verdicts, and `record` summarizes stored baselines and recent edit intents when present. Its `snapshot` scopes the numeric ids the program reports.",
         result: "the loaded program's origin, source files, counts, and issuing snapshot",
     },
     ToolSpec {
@@ -133,7 +133,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &[],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "Lint findings with effective severities, optionally narrowed by `severity` (`info`, `warning`, `error`), `rule`, `file`, or `max`; `all` returns every selected finding.",
+        description: "Lint findings with effective severities, optionally narrowed by `severity` (`info`, `warning`, `error`), `rule`, `file`, or `max`; `all` returns every selected finding and lifts caps. `baseline` compares against a stored `.wright/records` baseline (`delta`), and `saveBaseline` stores the complete finding set.",
         result: "finding counts, selected findings, and the issuing snapshot; `all` lifts the default cap",
     },
     ToolSpec {
@@ -187,7 +187,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &[],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "Check the loaded project and report diagnostics.",
+        description: "Check the loaded project and report diagnostics. `baseline` compares against a stored diagnostic baseline (`delta`), and `saveBaseline` stores the complete diagnostic set.",
         result: "the wright-result/v1 check envelope",
     },
     ToolSpec {
@@ -214,7 +214,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &["sources"],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "Validate and preview a source-edit transaction atomically against the session's project; no filesystem writes. Sources default to the on-disk text.",
+        description: "Validate and preview a source-edit transaction atomically against the session's project; no filesystem writes. Sources default to the on-disk text. A successful validation with `intent` records a pending project change.",
         result: "the transaction's validation status, diagnostics, and previews when valid",
     },
     ToolSpec {
@@ -223,7 +223,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &["documents", "sources"],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "Validate a caller-proposed source-edit transaction for a provider-owned language through the provider-backed pipeline: the provider validates each edited document and the edited project is rechecked; no filesystem writes. The document set defaults to the session's loaded project (every member's disk text at version 0, keyed by `file://` URI), so every `edits[].source` must be one of those URIs and each `source_identity` verifies against the member's disk text — errors in any member document block the transaction.",
+        description: "Validate a caller-proposed source-edit transaction for a provider-owned language through the provider-backed pipeline: the provider validates each edited document and the edited project is rechecked; no filesystem writes. The document set defaults to the session's loaded project (every member's disk text at version 0, keyed by `file://` URI), so every `edits[].source` must be one of those URIs and each `source_identity` verifies against the member's disk text — errors in any member document block the transaction. A successful validation with `intent` records a pending project change.",
         result: "the provider-validated transaction or a structured refusal",
     },
     ToolSpec {
@@ -232,7 +232,7 @@ pub(crate) const TOOL_SPECS: &[ToolSpec] = &[
         drop_fields: &["sources"],
         mcp: true,
         annotations: READ_ONLY_LOCAL,
-        description: "Insert, replace, or delete a raw Workshop rule's `conditions`/`actions` statements with `rule-content-v1` statement nodes — the same shape `rules` returns — instead of composing Workshop source by hand. Every `rule`+`list`+`index` address names a position in the program before any edit; `inputIdentity` must be the current `project` identity and `rule` accepts a numeric id, `NAME`, or `NAME#N`; a numeric `rule` needs the `snapshot` generation that issued it. Returns the assembled source-edit transaction and its validation preview; nothing is written.",
+        description: "Insert, replace, or delete a raw Workshop rule's `conditions`/`actions` statements with `rule-content-v1` statement nodes — the same shape `rules` returns — instead of composing Workshop source by hand. Every `rule`+`list`+`index` address names a position in the program before any edit; `inputIdentity` must be the current `project` identity and `rule` accepts a numeric id, `NAME`, or `NAME#N`; a numeric `rule` needs the `snapshot` generation that issued it. Returns the assembled source-edit transaction and its validation preview; nothing is written. A successful validation with `intent` records a pending project change.",
         result: "the assembled transaction, the validation status and diagnostics, and its preview when valid",
     },
     ToolSpec {

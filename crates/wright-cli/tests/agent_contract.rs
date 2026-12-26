@@ -478,6 +478,8 @@ fn cli_and_agent_selections_return_the_same_set() {
             ..FindingSelection::default()
         },
         all: false,
+        baseline: None,
+        save_baseline: None,
     }) {
         ToolResponse::Ok { result } => result,
         ToolResponse::Error { error } => panic!("lint selection failed: {error:?}"),
@@ -604,6 +606,8 @@ fn cli_and_agent_selections_return_the_same_set() {
             ToolRequest::Lint {
                 selection: FindingSelection::default(),
                 all: false,
+                baseline: None,
+                save_baseline: None,
             },
             vec!["lint"],
             false,

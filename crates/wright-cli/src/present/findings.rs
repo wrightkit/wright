@@ -11,8 +11,8 @@ use wright_driver::Severity;
 
 use super::terminal::{heading, line, note, pad, plural};
 use super::{
-    RenderContext, display_location_path, grouped_findings, is_real_source_path, severity_label,
-    source_context, span_position, uniform_evidence,
+    RenderContext, display_location_path, grouped_findings, is_real_source_path, render_diff_lines,
+    severity_label, source_context, span_position, uniform_evidence,
 };
 
 /// The finding's `span`, synthesized from its `location` string when the
@@ -242,5 +242,39 @@ pub(crate) fn finding_section(
                 plural(withheld as usize, "finding", "findings")
             ),
         );
+    }
+}
+
+pub(crate) fn withheld(selection: Option<&wright_driver::SelectionOutcome>) -> Option<u64> {
+    selection.and_then(|selection| (selection.withheld > 0).then_some(selection.withheld as u64))
+}
+
+pub(crate) fn lint_fixes(ctx: &RenderContext<'_>, fixes: &[wright_driver::result::LintFixOutcome]) {
+    heading(ctx, "Lint fixes");
+    if fixes.is_empty() {
+        line(ctx, 1, "none offered");
+        return;
+    }
+    for fix in fixes {
+        let status = match fix.status {
+            wright_driver::result::LintFixStatus::Preview => "fix",
+            wright_driver::result::LintFixStatus::Applied => "applied",
+            wright_driver::result::LintFixStatus::Refused => "refused",
+        };
+        line(ctx, 1, &format!("{status}[{}]: {}", fix.code, fix.summary));
+        if let Some(span) = fix.span.as_ref().filter(|span| span.is_object()) {
+            finding_location_line(ctx, span, 2, false);
+        }
+        for preview in fix.preview.iter().flatten() {
+            line(ctx, 2, &preview.source);
+            render_diff_lines(&preview.original, &preview.new_text, &pad(ctx, 3));
+        }
+        for diagnostic in &fix.diagnostics {
+            line(
+                ctx,
+                2,
+                &format!("refused — {}: {}", diagnostic.code, diagnostic.message),
+            );
+        }
     }
 }

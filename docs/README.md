@@ -39,6 +39,8 @@ Issue contract.
 - [Embedding/tool API](embedding.md): programmatic session/query/edit services.
 - [Agent contract](agent-contract.md): versioned session requests, results, and
   transport mappings for coding agents and embedding consumers.
+- [Project records](agent-records.md): `check`/`lint` baseline deltas and
+  edit-intent records under `.wright/records/`.
 - [MCP tool annotations and hints](agent-mcp-hints.md): per-tool MCP
   annotations and the conditional, throttled `<hint>` block.
 - [Execution trace](agent-contract-trace.md): the `wright-trace/v1` stderr trace

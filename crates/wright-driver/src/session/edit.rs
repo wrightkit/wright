@@ -82,7 +82,7 @@ impl CompilerSession {
     /// preconditions no longer hold refuses with a structured diagnostic
     /// and writes nothing.
     pub fn lint_fix(&mut self, write: bool) -> Envelope<LintResult> {
-        let mut envelope = self.lint();
+        let mut envelope = self.lint_inner(None);
         if !write {
             let sources = current_path_sources_without_stdin(&self.config);
             let outcomes = self
@@ -134,13 +134,22 @@ impl CompilerSession {
             let resolved = resolved.expect("a previewed outcome resolves");
             match crate::edit::write_previews(&resolved.previews, &resolved.transaction) {
                 Ok(_) => {
+                    if let Some(root) = self.loaded.as_ref().map(|loaded| loaded.input.root.clone())
+                    {
+                        self.record_applied_edit(
+                            &root,
+                            "lint-fix",
+                            &resolved.transaction,
+                            &resolved.previews,
+                        );
+                    }
                     budget = budget.saturating_sub(1);
                     applied.push(LintFixOutcome {
                         status: LintFixStatus::Applied,
                         ..outcome
                     });
                     match self.reload() {
-                        Ok(_) => envelope = self.lint(),
+                        Ok(_) => envelope = self.lint_inner(None),
                         Err(diagnostic) => {
                             aborted = Some(Diagnostic::error(
                                 "edit-aborted",

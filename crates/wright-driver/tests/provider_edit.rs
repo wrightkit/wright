@@ -162,6 +162,7 @@ fn caller_transaction_validates_through_the_provider() {
         transaction: rename_all_occurrences_transaction(),
         sources: Some(sources_of(&single_document_set())),
         project_root: Some("file:///project".to_string()),
+        intent: None,
     };
     let mutation = handle(&mut service, &request);
     assert!(
@@ -198,6 +199,7 @@ fn caller_transaction_that_breaks_the_source_refuses() {
         transaction,
         sources: Some(sources_of(&single_document_set())),
         project_root: None,
+        intent: None,
     };
     let mutation = handle(&mut service, &request);
     assert!(!mutation.ok);
@@ -239,6 +241,7 @@ fn provider_mutations_do_not_require_the_session_project() {
             transaction: rename_all_occurrences_transaction(),
             sources: Some(sources_of(&single_document_set())),
             project_root: None,
+            intent: None,
         },
     );
     assert!(
@@ -371,6 +374,7 @@ fn an_omitted_document_set_derives_from_the_loaded_project() {
             transaction,
             sources: None,
             project_root: None,
+            intent: None,
         },
     );
     assert!(
@@ -418,6 +422,7 @@ fn an_omitted_document_set_validates_a_session_member_edit() {
             transaction,
             sources: None,
             project_root: None,
+            intent: None,
         },
     );
     assert!(
@@ -461,6 +466,7 @@ fn omitted_sources_default_to_each_documents_text() {
             transaction,
             sources: None,
             project_root: None,
+            intent: None,
         },
     );
     assert!(

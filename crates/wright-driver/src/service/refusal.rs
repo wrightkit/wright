@@ -39,7 +39,7 @@ impl<'a> ToolService<'a> {
             serde_json::from_value::<Vec<crate::Diagnostic>>(result["diagnostics"].clone())
                 .unwrap_or_default();
         match request {
-            ToolRequest::Check { all } => {
+            ToolRequest::Check { all, .. } => {
                 crate::essential::envelope(&mut result, &diagnostics, *all)
             }
             ToolRequest::Analyze { all, .. } => {

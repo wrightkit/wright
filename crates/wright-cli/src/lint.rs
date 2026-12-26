@@ -15,6 +15,11 @@ pub(crate) fn run(args: cli::LintArgs) -> ExitCode {
     }
     let mut config = config_from_common(&args.common);
     config.selection = selection_from_args(&args.select);
+    config.run = wright_driver::config::RunOptions {
+        baseline: args.baseline.clone(),
+        save_baseline: args.save_baseline.clone(),
+        ..Default::default()
+    };
     let presentation = present::Presentation::from_common(&args.common);
     if let Err(message) = args.policy.apply_to(&mut config) {
         terminal::report_error(presentation, "USAGE", "lint", &message);

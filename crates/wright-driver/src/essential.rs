@@ -163,7 +163,15 @@ pub fn lint(result: &Value, meta: &[FindingMeta], all: bool) -> (Value, Vec<Find
     let items = list(result, "findings");
     let (rows, mut metas): (Vec<_>, Vec<_>) = findings(items, meta).into_iter().unzip();
     let mut output = json!({"counts":{"findings":counts(items, meta)},"expand":"lint --all / all: true; lintRules for effective configuration and rule metadata","next":crate::result::next::LINT});
-    for key in ["ok", "exit", "selection", "fixes", "next", "snapshot"] {
+    for key in [
+        "ok",
+        "exit",
+        "selection",
+        "fixes",
+        "delta",
+        "next",
+        "snapshot",
+    ] {
         if let Some(value) = result.get(key) {
             output[key] = value.clone();
         }
@@ -176,11 +184,41 @@ pub fn lint(result: &Value, meta: &[FindingMeta], all: bool) -> (Value, Vec<Find
     }
     output["findings"] = Value::Array(rows);
     cap(&mut output, "findings", DEFAULT_ITEMS, all);
+    if let Some(delta) = output.get_mut("delta") {
+        cap_delta(delta, all);
+    }
     if !all {
         fit_finding_bytes(&mut output, items.len());
     }
     metas.truncate(list(&output, "findings").len());
     (output, metas)
+}
+
+/// Bound the delta's new/resolved lists with the same default cap; `all`
+/// lifts it. Truncation reports the full count and how to expand.
+fn cap_delta(delta: &mut Value, all: bool) {
+    for key in ["new", "resolved"] {
+        let truncated = {
+            let Some(items) = delta.get_mut(key).and_then(Value::as_array_mut) else {
+                continue;
+            };
+            if all || items.len() <= DEFAULT_ITEMS {
+                None
+            } else {
+                let total = items.len();
+                items.truncate(DEFAULT_ITEMS);
+                Some(total)
+            }
+        };
+        if let Some(total) = truncated {
+            delta["truncated"][key] = json!({
+                "total": total,
+                "shown": DEFAULT_ITEMS,
+                "truncated": total - DEFAULT_ITEMS,
+                "expand": "--all / all: true",
+            });
+        }
+    }
 }
 
 pub fn inspect(result: &Value, all: bool) -> Value {
@@ -375,6 +413,12 @@ pub fn envelope(result: &mut Value, diagnostics: &[Diagnostic], all: bool) {
         *values = sorted;
     }
     cap(result, "diagnostics", DEFAULT_ITEMS, all);
+    if let Some(delta) = result
+        .get_mut("result")
+        .and_then(|payload| payload.get_mut("delta"))
+    {
+        cap_delta(delta, all);
+    }
 }
 
 #[cfg(test)]
@@ -572,5 +616,37 @@ mod tests {
         let (complete, _) = lint(&input, &meta, true);
         assert_eq!(complete["findings"], input["findings"]);
         assert!(complete.get("truncation").is_none());
+    }
+    #[test]
+    fn baseline_delta_lists_are_capped_unless_all_is_requested() {
+        let item = json!({"code": "x", "severity": "warning", "message": "m"});
+        let input = json!({
+            "counts": {"findings": {"total": 0, "error": 0, "warning": 0, "info": 0}},
+            "findings": [],
+            "expand": "",
+            "next": [],
+            "delta": {
+                "reference": "baseline:v1",
+                "baseline": {},
+                "current": {},
+                "new": vec![item.clone(); 25],
+                "resolved": vec![item.clone(); 22],
+                "unchanged": 0
+            }
+        });
+        let (capped, _) = lint(&input, &[], false);
+        assert_eq!(
+            capped["delta"]["new"].as_array().unwrap().len(),
+            DEFAULT_ITEMS
+        );
+        assert_eq!(
+            capped["delta"]["resolved"].as_array().unwrap().len(),
+            DEFAULT_ITEMS
+        );
+        assert_eq!(capped["delta"]["truncated"]["new"]["total"], 25);
+        assert_eq!(capped["delta"]["truncated"]["resolved"]["total"], 22);
+        let (full, _) = lint(&input, &[], true);
+        assert_eq!(full["delta"]["new"].as_array().unwrap().len(), 25);
+        assert!(full["delta"].get("truncated").is_none());
     }
 }

@@ -264,7 +264,14 @@ fn jsonrpc_dispatch_request(service: &mut ToolService<'_>, value: Value) -> Opti
                 to: None,
             },
         ),
-        "check" => operation_result(service, ToolRequest::Check { all: false }),
+        "check" => operation_result(
+            service,
+            ToolRequest::Check {
+                all: false,
+                baseline: None,
+                save_baseline: None,
+            },
+        ),
         "analyze" => operation_result(
             service,
             ToolRequest::Analyze {

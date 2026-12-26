@@ -60,6 +60,10 @@ pub(crate) trait ResultPresentation {
     fn github_findings(&self) -> impl Iterator<Item = (&serde_json::Value, Severity)> {
         std::iter::empty()
     }
+    /// The baseline comparison the result carries, when one was produced.
+    fn baseline_delta(&self) -> Option<&serde_json::Value> {
+        None
+    }
     fn max_finding_severity(&self) -> Option<Severity> {
         None
     }
@@ -96,11 +100,17 @@ impl ResultPresentation for CheckResult {
     fn next_commands(&self) -> impl Iterator<Item = &str> {
         self.next.iter().map(String::as_str)
     }
+    fn baseline_delta(&self) -> Option<&serde_json::Value> {
+        self.delta.as_ref()
+    }
 }
 
 impl ResultPresentation for LintResult {
     fn next_commands(&self) -> impl Iterator<Item = &str> {
         self.next.iter().map(String::as_str)
+    }
+    fn baseline_delta(&self) -> Option<&serde_json::Value> {
+        self.delta.as_ref()
     }
 
     fn metadata(&self) -> Option<String> {
@@ -187,6 +197,9 @@ fn essential_metadata(value: &serde_json::Value) -> String {
 }
 
 impl ResultPresentation for EssentialResult {
+    fn baseline_delta(&self) -> Option<&serde_json::Value> {
+        self.result.get("delta").filter(|delta| delta.is_object())
+    }
     fn next_commands(&self) -> impl Iterator<Item = &str> {
         self.result["next"]
             .as_array()

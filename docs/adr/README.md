@@ -57,4 +57,5 @@ its audit date.
 * [ADR-0035: One meaning per selector spelling](0035-cli-selector-vocabulary.md)
 * [ADR-0036: `wright ui` dependency policy](0036-ui-dependency-policy.md)
 * [ADR-0037: The structured editor moves to an experimental web application over a WebAssembly Wright core](0037-web-editor-experiment.md)
+* [ADR-0038: Project record store for finding baselines and edit intents](0038-project-record-baselines-and-edit-intents.md)
 * [Post-ADR-0010 decision inventory](post-0010-inventory.md)

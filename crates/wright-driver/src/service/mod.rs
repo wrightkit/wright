@@ -6,7 +6,6 @@ use crate::result::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::session::Provenance;
-use crate::session::{findings_with_meta, select_findings};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::source_provider::document_sources;
 use crate::{CompilerSession, Loaded};
@@ -22,6 +21,7 @@ mod capabilities;
 mod cost;
 mod edit_statements;
 mod project;
+mod queries;
 mod references;
 mod refusal;
 pub(crate) mod settings;
@@ -246,9 +246,23 @@ impl<'a> ToolService<'a> {
                 let result = serde_json::to_value(envelope).expect("compile result serializes");
                 ToolResponse::Ok { result }
             }
-            ToolRequest::Check { .. } => {
-                let result =
-                    serde_json::to_value(self.session.check()).expect("check result serializes");
+            ToolRequest::Check {
+                baseline,
+                save_baseline,
+                ..
+            } => {
+                let opts = crate::record::RecordOptions {
+                    baseline: baseline.clone(),
+                    save_baseline: save_baseline.clone(),
+                };
+                let envelope = self.session.check_with_record(Some(&opts));
+                if let Some(message) = crate::session::baseline_refusal(&envelope) {
+                    return ToolResponse::Error {
+                        error: ToolErrorInfo::new("invalid-selection", message)
+                            .with_class(crate::diag::ExitClass::Usage),
+                    };
+                }
+                let result = serde_json::to_value(envelope).expect("check result serializes");
                 ToolResponse::Ok { result }
             }
             ToolRequest::Analyze { selection, all: _ } => {
@@ -313,8 +327,17 @@ impl<'a> ToolService<'a> {
             },
             ToolRequest::Findings { selection, .. } => self.findings(selection),
             ToolRequest::PersistentObjects { .. } => self.persistent_objects(),
-            ToolRequest::Lint { selection, all: _ } => {
-                let (response, meta) = self.lint(selection);
+            ToolRequest::Lint {
+                selection,
+                all: _,
+                baseline,
+                save_baseline,
+            } => {
+                let opts = crate::record::RecordOptions {
+                    baseline: baseline.clone(),
+                    save_baseline: save_baseline.clone(),
+                };
+                let (response, meta) = self.lint(selection, Some(&opts));
                 self.selected_meta = meta;
                 response
             }
@@ -332,11 +355,23 @@ impl<'a> ToolService<'a> {
             ToolRequest::ValidateEdit {
                 sources,
                 transaction,
-            } => self.ok(serde_json::to_value(
-                self.session
-                    .validate_edit_transaction(sources.as_ref(), transaction),
-            )
-            .expect("serializes")),
+                intent,
+            } => {
+                let validation = self
+                    .session
+                    .validate_edit_transaction(sources.as_ref(), transaction);
+                if validation.ok
+                    && let Some(previews) = &validation.preview
+                {
+                    self.session.record_pending_edit(
+                        "edit",
+                        intent.as_deref(),
+                        transaction,
+                        previews,
+                    );
+                }
+                self.ok(serde_json::to_value(validation).expect("serializes"))
+            }
             // `providerValidateEdit` needs an LPP provider transport —
             // native-only (ADR-0037 decision 5); the wasm build refuses
             // with the absent capability named.
@@ -352,6 +387,7 @@ impl<'a> ToolService<'a> {
                 transaction,
                 sources,
                 project_root,
+                intent,
             } => {
                 let documents = match self.provider_documents(language_id, documents) {
                     Ok(documents) => documents,
@@ -365,22 +401,33 @@ impl<'a> ToolService<'a> {
                     project_root: project_root.clone(),
                     documents,
                 };
-                self.ok(serde_json::to_value(self.session.run_provider_flow(
+                let mutation = self.session.run_provider_flow(
                     language_id,
                     &wright_lpp::ClientInfo {
                         name: SERVICE_NAME.to_string(),
                         version: SERVICE_VERSION.to_string(),
                     },
                     |provider| crate::provider_edit::validate_transaction(provider, &req),
-                ))
-                .expect("serializes"))
+                );
+                if mutation.ok
+                    && let (Some(tx), Some(previews)) = (&mutation.transaction, &mutation.preview)
+                {
+                    self.session.record_pending_edit(
+                        "provider-edit",
+                        intent.as_deref(),
+                        tx,
+                        previews,
+                    );
+                }
+                self.ok(serde_json::to_value(mutation).expect("serializes"))
             }
             ToolRequest::EditStatements {
                 input_identity,
                 sources,
                 edits,
+                intent,
                 ..
-            } => self.edit_statements(input_identity, sources, edits),
+            } => self.edit_statements(input_identity, sources, edits, intent.as_deref()),
             ToolRequest::Simulate {
                 input_identity,
                 sources,
@@ -494,23 +541,6 @@ impl<'a> ToolService<'a> {
 
     fn ok(&self, result: serde_json::Value) -> ToolResponse {
         ToolResponse::Ok { result }
-    }
-
-    fn findings(&self, selection: &crate::select::FindingSelection) -> ToolResponse {
-        if let Err(error) = self.selection_check(selection) {
-            return ToolResponse::Error { error };
-        }
-        let (findings, _meta, outcome) = select_findings(
-            self.semantic(),
-            &self.snapshot().loaded,
-            self.session.catalog(),
-            selection,
-            findings_with_meta(self.semantic()),
-        );
-        match outcome {
-            Some(outcome) => self.ok(json!({ "findings": findings, "selection": outcome })),
-            None => self.ok(serde_json::Value::Array(findings)),
-        }
     }
 
     fn persistent_objects(&self) -> ToolResponse {
@@ -725,43 +755,6 @@ impl<'a> ToolService<'a> {
             }
             other => other,
         }
-    }
-
-    /// Lint through the shared session pipeline (#1002): the session's
-    /// `lint` envelope — verdict, diagnostics, and findings over the
-    /// served snapshot — serialized as the response `result`, so the
-    /// `lint` operation and `wright lint` report the same `ok`/`exit`
-    /// for one input and configuration. `selection` is the request's
-    /// inline finding selection (the session's configured selection does
-    /// not apply to a `lint` request).
-    fn lint(
-        &mut self,
-        selection: &crate::select::FindingSelection,
-    ) -> (ToolResponse, Vec<FindingMeta>) {
-        if let Err(error) = self.selection_check(selection) {
-            return (ToolResponse::Error { error }, Vec::new());
-        }
-        let (loaded, semantic) = self.snapshot_and_semantic();
-        let envelope = self.session.lint_loaded(loaded, &semantic, selection);
-        let meta = envelope.result.findings_meta.clone();
-        let result = serde_json::to_value(envelope).expect("lint result serializes");
-        (self.ok(result), meta)
-    }
-
-    fn target_metadata(&self) -> serde_json::Value {
-        let catalog = self.session.catalog();
-        json!({
-            "catalogVersion": catalog.catalog_version(),
-            "locales": catalog.locales().iter().map(|l| l.to_string()).collect::<Vec<_>>(),
-            "actions": catalog.entries_of(workshop_rs::catalog::Kind::Action).count(),
-            "values": catalog.entries_of(workshop_rs::catalog::Kind::Value).count(),
-            "events": catalog.entries_of(workshop_rs::catalog::Kind::Event).count(),
-            "operators": catalog.entries_of(workshop_rs::catalog::Kind::Operator).count(),
-            "enumDomains": catalog.enum_domains().map(|domain| json!({
-                "domain": domain.domain,
-                "members": domain.members.iter().map(|m| m.member.clone()).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-        })
     }
 }
 

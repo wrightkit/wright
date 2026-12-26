@@ -92,6 +92,16 @@ pub enum ToolRequest {
     Check {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         all: bool,
+        /// Compare against the stored project baseline under this name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baseline: Option<String>,
+        /// Save the complete check result as the baseline under this name.
+        #[serde(
+            default,
+            rename = "saveBaseline",
+            skip_serializing_if = "Option::is_none"
+        )]
+        save_baseline: Option<String>,
     },
     /// Analyze the loaded project; optionally narrowed by an inline
     /// selection (`severity`, `rule`, `file`, `max`; #635) applied to
@@ -223,6 +233,16 @@ pub enum ToolRequest {
         /// Return every item in the presentation lists.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         all: bool,
+        /// Compare against the stored project baseline under this name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baseline: Option<String>,
+        /// Save the complete lint result as the baseline under this name.
+        #[serde(
+            default,
+            rename = "saveBaseline",
+            skip_serializing_if = "Option::is_none"
+        )]
+        save_baseline: Option<String>,
     },
     /// The registered lint rules with full metadata and the effective lint
     /// configuration.
@@ -270,6 +290,9 @@ pub enum ToolRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sources: Option<std::collections::BTreeMap<String, String>>,
         transaction: crate::edit::EditTransaction,
+        /// One-sentence caller intent recorded with a successful validation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<String>,
     },
     /// Provider-driven edit validation (#139): validate a caller-proposed
     /// source-edit transaction against the provider's project semantics
@@ -297,6 +320,9 @@ pub enum ToolRequest {
         /// The project the documents belong to (informational).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_root: Option<String>,
+        /// One-sentence caller intent recorded with a successful validation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<String>,
     },
     /// Structured statement edits for raw Workshop input (ADR-0029, #855):
     /// insert, replace, or delete a rule's `conditions`/`actions` entries
@@ -336,6 +362,9 @@ pub enum ToolRequest {
         /// open block, or an `Else`/`Else If` outside an open `If` —
         /// refuses `unbalanced-block` (#962).
         edits: Vec<StatementEditRequest>,
+        /// One-sentence caller intent recorded with a successful validation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<String>,
     },
     /// Resolve a free-text name guess — a display name, a near spelling, or
     /// a guess — to the owner's accepted vocabulary (ADR-0021, #529):

@@ -20,6 +20,7 @@ pub mod output;
 pub mod progress;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod provider_edit;
+pub(crate) mod record;
 pub(crate) mod request;
 pub mod result;
 pub mod select;

@@ -250,6 +250,7 @@ mod tests {
         ToolRequest::ValidateEdit {
             sources: None,
             transaction: wright_driver::edit::EditTransaction { edits: Vec::new() },
+            intent: None,
         }
     }
 

@@ -7,11 +7,13 @@ mod pipeline;
 mod provider;
 mod provider_lifecycle;
 mod provider_sources;
+mod record;
 mod registry;
 mod semantic;
 mod workshop;
 
 use catalog::{builtin_catalog, start_catalog_load};
+pub(crate) use record::baseline_refusal;
 pub(crate) use semantic::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -519,19 +521,8 @@ impl CompilerSession {
 
     #[hotpath::measure]
     pub fn check(&mut self) -> Envelope<CheckResult> {
-        self.with_loaded(
-            "check",
-            |session| session.load_with_operation(ProviderOperation::Check),
-            |session, loaded| {
-                session.progress(ProgressEvent::new(ProgressPhase::SemanticAnalysis));
-                session.attach_workshop_completeness(&loaded);
-                session.attach_lint_diagnostics(&loaded);
-                CheckResult {
-                    program: Some(semantic::check_program_summary(&loaded)),
-                    next: crate::result::next::list(crate::result::next::CHECK),
-                }
-            },
-        )
+        let options = crate::record::RecordOptions::from_run(&self.config);
+        self.check_with_record(Some(&options))
     }
 
     pub fn convert(&mut self, target: ConvertTarget) -> Envelope<ConvertResult> {

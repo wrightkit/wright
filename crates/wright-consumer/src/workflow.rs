@@ -78,6 +78,8 @@ pub fn run_consumer(input: &str) -> Result<(), String> {
         ToolRequest::Lint {
             selection: FindingSelection::default(),
             all: true,
+            baseline: None,
+            save_baseline: None,
         },
         ToolRequest::LintRules,
         ToolRequest::CostEstimate {
@@ -125,6 +127,7 @@ pub fn run_consumer(input: &str) -> Result<(), String> {
                 source.clone(),
             )])),
             transaction,
+            intent: None,
         }) {
             wright_driver::service::ToolResponse::Ok { result } => {
                 assert!(result["ok"].as_bool().unwrap_or(false), "edit validates");

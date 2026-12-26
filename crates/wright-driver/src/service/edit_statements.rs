@@ -59,6 +59,7 @@ impl<'a> ToolService<'a> {
         input_identity: &str,
         sources: &Option<std::collections::BTreeMap<String, String>>,
         edits: &[StatementEditRequest],
+        intent: Option<&str>,
     ) -> ToolResponse {
         use crate::statement_edit as se;
         let refuse = |diagnostics: Vec<Diagnostic>| ToolResponse::Ok {
@@ -188,6 +189,12 @@ impl<'a> ToolService<'a> {
         let validation = self
             .session
             .validate_edit_transaction(sources.as_ref(), &transaction);
+        if validation.ok
+            && let Some(previews) = &validation.preview
+        {
+            self.session
+                .record_pending_edit("statement-edit", intent, &transaction, previews);
+        }
         self.ok(
             serde_json::to_value(crate::statement_edit::EditStatementsResult {
                 ok: validation.ok,

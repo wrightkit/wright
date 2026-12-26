@@ -375,7 +375,11 @@ fn workshop_lookup_answers_without_a_loadable_project() {
         "lookup did not trigger a project load"
     );
 
-    let _ = service.handle(&ToolRequest::Check { all: true });
+    let _ = service.handle(&ToolRequest::Check {
+        all: true,
+        baseline: None,
+        save_baseline: None,
+    });
     let entries = entries_of(service.handle(&lookup_request("workshop", Some("Wait"))));
     assert!(!entries.is_empty());
 
