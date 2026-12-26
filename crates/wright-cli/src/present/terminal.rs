@@ -13,9 +13,9 @@ use super::{
     finding_location_line, finding_location_span, finding_section, fix_status_counts,
     fix_status_parts, is_real_source_path, lint_finding_failure, lint_footer, location_suffix,
     lookup_hint_args, meta_severity_counts, normalize_finding_spans, notable_callers,
-    persistent_object_summary, query_items, render_diff_lines, render_next, render_node,
-    rule_address, rule_name, shown_diagnostics, shown_of, sorted_findings, source_context,
-    span_suffix, summary_status, symbol_kind_heading, tree_rule, uniform_evidence,
+    persistent_object_summary, query_items, render_next, render_node, rule_address, rule_name,
+    shown_diagnostics, shown_of, sorted_findings, source_context, span_suffix, summary_status,
+    symbol_kind_heading, tree_rule, uniform_evidence, withheld,
 };
 
 mod comparison;
@@ -408,6 +408,7 @@ impl TerminalReport for CheckResult {
         if let Some(program) = self.program.as_ref().filter(|program| program.is_object()) {
             program_overview(ctx, program, None);
         }
+        super::delta::render_terminal(ctx, "check", self.delta.as_ref());
         render_next(ctx, self.next_commands().map(Some));
     }
 }
@@ -458,43 +459,10 @@ impl TerminalReport for LintResult {
             array_len(&self.skipped),
         );
         if let Some(fixes) = &self.fixes {
-            lint_fixes(ctx, fixes);
+            super::findings::lint_fixes(ctx, fixes);
         }
+        super::delta::render_terminal(ctx, "lint", self.delta.as_ref());
         render_next(ctx, self.next_commands().map(Some));
-    }
-}
-
-fn withheld(selection: Option<&wright_driver::SelectionOutcome>) -> Option<u64> {
-    selection.and_then(|selection| (selection.withheld > 0).then_some(selection.withheld as u64))
-}
-
-fn lint_fixes(ctx: &RenderContext<'_>, fixes: &[wright_driver::result::LintFixOutcome]) {
-    heading(ctx, "Lint fixes");
-    if fixes.is_empty() {
-        line(ctx, 1, "none offered");
-        return;
-    }
-    for fix in fixes {
-        let status = match fix.status {
-            wright_driver::result::LintFixStatus::Preview => "fix",
-            wright_driver::result::LintFixStatus::Applied => "applied",
-            wright_driver::result::LintFixStatus::Refused => "refused",
-        };
-        line(ctx, 1, &format!("{status}[{}]: {}", fix.code, fix.summary));
-        if let Some(span) = fix.span.as_ref().filter(|span| span.is_object()) {
-            finding_location_line(ctx, span, 2, false);
-        }
-        for preview in fix.preview.iter().flatten() {
-            line(ctx, 2, &preview.source);
-            render_diff_lines(&preview.original, &preview.new_text, &pad(ctx, 3));
-        }
-        for diagnostic in &fix.diagnostics {
-            line(
-                ctx,
-                2,
-                &format!("refused — {}: {}", diagnostic.code, diagnostic.message),
-            );
-        }
     }
 }
 
@@ -583,6 +551,9 @@ impl TerminalReport for EssentialResult {
         truncation_notes(ctx, value);
         if let Some(expand) = value["expand"].as_str() {
             note(ctx, 1, &expand.replace(" / all: true", ""));
+        }
+        if let Some(delta) = value.get("delta") {
+            super::delta::render_terminal(ctx, "lint", Some(delta));
         }
         render_next(
             ctx,

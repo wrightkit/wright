@@ -371,3 +371,75 @@ fn lint_fix_write_records_applied_fixes() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn project_skips_record_reads_and_promotions_when_cache_is_disabled() {
+    let source = "rule (\"a\") {\nevent { Ongoing - Global; }\nactions {\nWait(1, Abort When False);\n}\n}\n";
+    let path = temp_workshop(source);
+    let dir = path.parent().unwrap();
+    let line = "Wait(1, Abort When False);";
+    let end_col = line.chars().count() as u32 + 1;
+    let key = path.to_string_lossy().into_owned();
+    let transaction = EditTransaction {
+        edits: vec![SourceEdit {
+            edit_kind: "edit".to_string(),
+            source: key.clone(),
+            source_identity: input_identity(source),
+            range: EditRange {
+                start_line: 4,
+                start_col: 1,
+                end_line: 4,
+                end_col,
+            },
+            new_text: "Wait(2, Abort When False);".to_string(),
+        }],
+    };
+    let mut compiler = session(&path, RunOptions::default());
+    let mut service = ToolService::new(&mut compiler).unwrap();
+    let validated = match service.handle(&ToolRequest::ValidateEdit {
+        sources: Some(std::collections::BTreeMap::from([(
+            key.clone(),
+            source.to_string(),
+        )])),
+        transaction,
+        intent: Some("slow the wait down".into()),
+    }) {
+        ToolResponse::Ok { result } => result,
+        ToolResponse::Error { error } => panic!("validation failed: {error:?}"),
+    };
+    let new_text = validated["preview"][0]["new_text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::fs::write(&path, new_text).unwrap();
+    let changes = dir.join(".wright/records/changes.json");
+    let before = std::fs::read_to_string(&changes).unwrap();
+    assert!(before.contains("\"pending\""), "{before}");
+
+    for no_cache in [true, false] {
+        let mut compiler = session(
+            &path,
+            RunOptions {
+                no_cache,
+                ..Default::default()
+            },
+        );
+        let mut service = ToolService::new(&mut compiler).unwrap();
+        let project = match service.handle(&ToolRequest::Project) {
+            ToolResponse::Ok { result } => result,
+            ToolResponse::Error { error } => panic!("project failed: {error:?}"),
+        };
+        let after = std::fs::read_to_string(&changes).unwrap();
+        if no_cache {
+            assert!(
+                project.get("record").is_none(),
+                "a disabled cache reports no record: {project}"
+            );
+            assert_eq!(after, before, "a disabled cache never writes changes.json");
+        } else {
+            assert_eq!(project["record"]["changes"][0]["status"], "applied");
+            assert!(after.contains("\"applied\""), "{after}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

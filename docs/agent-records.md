@@ -51,7 +51,12 @@ When a usable baseline is compared, `result.delta` is:
   serialized non-span fields. Repeated identical findings match as a multiset.
 - `result.delta.new` and `result.delta.resolved` are capped at the normal
   default item bound in essential results; `all: true` / `--all` lifts it and
-  `truncated` reports the full counts.
+  `truncated` reports the full counts. The plain, terminal, and GitHub Actions
+  renderers present the same reference, baseline/current counts, and capped
+  items: plain emits `delta:`/`delta-new:`/`delta-resolved:` records, terminal
+  emits a `Baseline comparison` section, and the GitHub Actions summary adds a
+  `**Baseline <reference>**` line with leading items. JSON carries the same
+  facts in `result.delta`; text never changes the verdict or exit code.
 - `delta` is an additive result member; default results without baseline
   controls are unchanged.
 
@@ -65,7 +70,9 @@ save/compare still read and write `.wright/` like ADR-0030 decision 14. An
 invalid baseline name is always an argument error. `WRIGHT_NO_CACHE` or the
 session's `no_cache` option disables record reads and writes (an explicit
 `baseline` outside CI reports the disabled-cache usage error; a save alone is a
-no-op). Corrupt, unknown-version, and differently keyed records are treated as
+no-op). This includes `project`'s record summary: with caching disabled it
+reads no baseline, does not promote pending changes, and returns no `record`
+member. Corrupt, unknown-version, and differently keyed records are treated as
 absent.
 
 ## Edit intent records
@@ -101,4 +108,7 @@ project has usable baselines or changes:
 
 Only baselines usable for the current input and policy appear; changes are
 listed newest first. The record store is local machine state and is not meant
-to be committed. `project` itself never writes a baseline or a pending edit.
+to be committed. `project` never writes a baseline or a pending edit; reading a
+record may promote a pending change to `applied` when its preview matches disk,
+except when caching is disabled (`WRIGHT_NO_CACHE` or session `no_cache`), when
+`project` neither reads nor writes `.wright/records/`.

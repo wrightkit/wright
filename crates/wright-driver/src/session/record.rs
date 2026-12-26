@@ -81,6 +81,9 @@ impl CompilerSession {
     }
 
     pub(crate) fn project_record_json(&self, loaded: &Loaded) -> Option<Value> {
+        if RecordEnvironment::from_env(self.config.run.no_cache).disabled {
+            return None;
+        }
         let context = self.baseline_context(loaded);
         record::project_record(&context)
     }

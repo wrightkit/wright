@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -71,6 +72,39 @@ fn json(output: &std::process::Output) -> serde_json::Value {
             String::from_utf8_lossy(&output.stderr)
         )
     })
+}
+
+fn serve_requests(input: &Path, lines: &[String], envs: &[(&str, &str)]) -> Vec<serde_json::Value> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wright"));
+    command
+        .args(["serve", "--transport", "stdio"])
+        .arg(input)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("WRIGHT_NO_CACHE");
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let mut child = command.spawn().expect("wright serve spawns");
+    let mut stdin = child.stdin.take().unwrap();
+    for line in lines {
+        writeln!(stdin, "{line}").unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "serve failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("JSON response"))
+        .collect()
 }
 
 #[test]
@@ -195,4 +229,53 @@ fn cli_check_baseline_saves_and_compares_diagnostics() {
     assert_eq!(delta["baseline"]["total"], total);
     assert!(!delta["new"].as_array().unwrap().is_empty(), "{value}");
     let _ = std::fs::remove_dir_all(Path::new(input).parent().unwrap());
+}
+
+#[test]
+fn wright_no_cache_hides_project_record_and_skips_pending_promotion() {
+    let path = temp_workshop(SOURCE);
+    let key = path.to_string_lossy().into_owned();
+    let source_identity = wright_driver::input_identity(SOURCE);
+    let transaction = serde_json::json!({
+        "edits": [{
+            "kind": "edit",
+            "source": key,
+            "source_identity": source_identity,
+            "range": {
+                "start_line": 20,
+                "start_col": 13,
+                "end_line": 20,
+                "end_col": 43,
+            },
+            "new_text": "Wait(0.032);",
+        }]
+    });
+    let validate = serde_json::json!({
+        "op": "validateEditTransaction",
+        "sources": { key: SOURCE },
+        "transaction": transaction,
+        "intent": "slow the wait",
+    })
+    .to_string();
+    let responses = serve_requests(&path, &[validate], &[]);
+    let validated = &responses[0]["result"];
+    assert_eq!(validated["ok"], true, "{validated}");
+    let new_text = validated["preview"][0]["new_text"].as_str().unwrap();
+    assert_ne!(new_text, SOURCE);
+    std::fs::write(&path, new_text).unwrap();
+    let changes = path.parent().unwrap().join(".wright/records/changes.json");
+    let before = std::fs::read_to_string(&changes).unwrap();
+    assert!(before.contains("\"pending\""), "{before}");
+    assert!(before.contains("slow the wait"), "{before}");
+
+    let responses = serve_requests(
+        &path,
+        &["{\"op\":\"project\"}".to_string()],
+        &[("WRIGHT_NO_CACHE", "1")],
+    );
+    let project = &responses[0]["result"];
+    assert!(project.get("record").is_none(), "{project}");
+    let after = std::fs::read_to_string(&changes).unwrap();
+    assert_eq!(after, before, "WRIGHT_NO_CACHE never writes changes.json");
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

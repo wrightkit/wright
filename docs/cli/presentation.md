@@ -151,10 +151,13 @@ computations report `unavailable` plus the payload's own reason member
 Truncation is explicit: `truncated: <list>=<shown>/<total>
 [byCode=<code>:<n>,…] expand="<command>"`, and a selection closes with
 `selected: <noun>=<shown>/<total> [byCode=…] [withheld=<n> expand=…]`.
-Run-cache and baseline comparisons render `comparison:`/`change:` records —
-their values depend on `.wright/` state and are the one output that varies
-between runs on identical input (ADR-0027; off with `--no-cache`,
-`WRIGHT_NO_CACHE`, or `CI`),
+Run-cache comparisons render `comparison:`/`change:` records; record-baseline
+deltas render `delta:` (reference, baseline/current verdict counts, new,
+resolved, unchanged), `delta-new:` and `delta-resolved:` item records, and
+`truncated: delta.<list>=<shown>/<total> expand="<command>"` when the default
+20-item bound withholds items (`--all` lifts it). Their values depend on
+`.wright/` state and are the one output that varies between runs on identical
+input (ADR-0027; off with `--no-cache`, `WRIGHT_NO_CACHE`, or `CI`),
 and `next:` records name follow-up commands — the shared list the result
 carries (#792) first, then the `wright lookup` pointer a rejected-name
 diagnostic implies. Non-envelope command errors use `error:`/`unavailable:` records
@@ -193,8 +196,9 @@ budget never drops information silently:
   `GITHUB_STEP_SUMMARY`: `## Wright \`<command> <input>\` — **STATUS**
   (exit N)`, the headline metadata, the leading annotated items (linked to
   `GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`/`GITHUB_SHA` blob URLs when the
-  runner exports them, a code span otherwise), the baseline comparison when
-  one ran, and the full record report in a collapsed `<details>` block
+  runner exports them, a code span otherwise), a `**Baseline <reference>**`
+  summary with baseline/current counts and leading `new`/`resolved` items
+  when one ran, and the full record report in a collapsed `<details>` block
   bounded under the platform's 1 MiB limit. Without the env var the
   renderer falls back to a one-line `::notice`.
 
@@ -238,10 +242,13 @@ item), items indent under their section, and locations, source frames,
 and secondary notes indent under their item. Counts are plain plurals —
 `1 error, 2 warnings` — never `(s)` suffixes, and a failed computation
 reports unavailable with its reason rather than a fabricated value.
-A run-cache or baseline comparison is a `Cost change` section on the
+A run-cache (or cost-baseline) comparison is a `Cost change` section on the
 terminal renderer: the first item gives the signed total delta against the
 reference, the current total, and the reference total dimmed, followed by
 at most five changed, added, or removed rules, with the remainder counted.
+A lint/check record-baseline delta is a `Baseline comparison` section: the
+reference and new/resolved/unchanged counts, the baseline and current
+verdict counts, then the new and resolved items capped at 20 unless `--all`.
 The layout caps at 100 columns regardless of terminal width; below 90
 columns it switches to the compact layout where children of a section
 item align at the item's column instead of indenting deeper, and
